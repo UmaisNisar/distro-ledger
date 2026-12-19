@@ -8,7 +8,10 @@ export interface MonthBar {
 
 /**
  * Editorial bar chart: labelled bars, a selected month, click to select.
- * Pure CSS/flex (no chart lib) so bars are fully controllable and clickable.
+ * Pure CSS grid (no chart lib) so bars are fully controllable and clickable.
+ * Bars and month labels share one column template, so a bar always sits over
+ * its own month; columns are minmax(0, 1fr), so labels can never widen them.
+ * Value labels only show when the chart is wide enough to fit them.
  */
 export function MonthBarChart({
   data,
@@ -22,11 +25,12 @@ export function MonthBarChart({
   height?: number
 }) {
   const max = Math.max(1, ...data.map((d) => d.total))
+  const columns = { gridTemplateColumns: `repeat(${Math.max(1, data.length)}, minmax(0, 1fr))` }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="@container flex flex-col gap-2 min-w-0">
       <div
-        className="flex items-end gap-1.5 sm:gap-3 border-b border-base-300"
-        style={{ height }}
+        className="grid items-end gap-1 @min-[480px]:gap-2 @min-[720px]:gap-3 border-b border-base-300"
+        style={{ height, ...columns }}
       >
         {data.map((d, i) => {
           const sel = i === selected
@@ -35,21 +39,23 @@ export function MonthBarChart({
             ? 'var(--color-base-300)'
             : sel
               ? 'var(--color-primary)'
-              : 'color-mix(in oklab, var(--color-primary) 32%, var(--color-base-100))'
+              : 'color-mix(in oklab, var(--color-primary) var(--chart-bar-mix), var(--color-base-100))'
           return (
             <button
               key={d.monthName}
               type="button"
               onClick={() => onSelect(i)}
               aria-label={`${d.monthName}: ${shortNum(d.total)}`}
+              aria-pressed={selected >= 0 ? sel : undefined}
               title={`${d.monthName} · ${shortNum(d.total)} · ${d.transactions} ${d.transactions === 1 ? 'sale' : 'sales'}`}
-              className="flex-1 basis-0 flex flex-col justify-end items-center gap-1.5 pb-2 group"
+              className="min-w-0 flex flex-col justify-end items-center gap-1.5 pb-2 group"
               style={{ height }}
             >
               <span
-                className="tabular text-[11px] transition-colors"
+                className="hidden @min-[600px]:block max-w-full overflow-hidden text-ellipsis whitespace-nowrap tabular text-[11px] transition-colors"
+                aria-hidden="true"
                 style={{
-                  color: sel ? 'var(--color-base-content)' : 'color-mix(in oklab, var(--color-base-content) 55%, transparent)',
+                  color: sel ? 'var(--color-base-content)' : 'color-mix(in oklab, var(--color-base-content) 62%, transparent)',
                   fontWeight: sel ? 600 : 500,
                   opacity: d.total > 0 ? 1 : 0,
                 }}
@@ -64,13 +70,13 @@ export function MonthBarChart({
           )
         })}
       </div>
-      <div className="flex gap-1.5 sm:gap-3">
+      <div className="grid gap-1 @min-[480px]:gap-2 @min-[720px]:gap-3" style={columns} aria-hidden="true">
         {data.map((d, i) => (
           <span
             key={d.monthName}
-            className="flex-1 basis-0 text-center text-xs"
+            className="min-w-0 overflow-hidden whitespace-nowrap text-center text-xs"
             style={{
-              color: i === selected ? 'var(--color-base-content)' : 'color-mix(in oklab, var(--color-base-content) 55%, transparent)',
+              color: i === selected ? 'var(--color-base-content)' : 'color-mix(in oklab, var(--color-base-content) 62%, transparent)',
               fontWeight: i === selected ? 700 : 500,
             }}
           >

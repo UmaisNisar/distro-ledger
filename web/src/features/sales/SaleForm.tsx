@@ -9,7 +9,7 @@ import { Sheet } from '../../components/Sheet'
 import { useConfirm } from '../../components/ConfirmProvider'
 import { Button } from '../../components/ui'
 import { notify } from '../../lib/toast'
-import { inputDate, money } from '../../lib/format'
+import { inputDate, localToday, money } from '../../lib/format'
 import { useDeleteSale, useSaveSale } from '../../lib/queries'
 import type { Customer, Sale } from '../../lib/types'
 
@@ -71,7 +71,7 @@ export function SaleForm({
           notes: sale.notes ?? '',
         }
       : {
-          date: inputDate(new Date().toISOString()),
+          date: localToday(),
           customerId: presetCustomerId ?? '',
           amount: undefined,
           amountPaid: 0,

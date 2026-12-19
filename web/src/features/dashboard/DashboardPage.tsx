@@ -6,7 +6,7 @@ import { MonthBarChart } from '../../components/MonthBarChart'
 import { Page } from '../../components/Page'
 import { Button, EmptyState, LinkAction, PaymentBadge, SkeletonRows, StatTile } from '../../components/ui'
 import { SaleRowCard } from '../../components/rows'
-import { compactAmount, money, moneyCompact, shortDate } from '../../lib/format'
+import { compactAmount, localToday, money, moneyCompact, shortDate } from '../../lib/format'
 import { useCustomers, useOverview, useSales } from '../../lib/queries'
 import { SaleForm } from '../sales/SaleForm'
 
@@ -54,7 +54,7 @@ export function DashboardPage() {
       title={`Sales overview, ${year}`}
       action={
         <div className="flex items-center gap-3">
-          <span className="hidden sm:block footnote text-secondary">As of {shortDate(new Date().toISOString())}</span>
+          <span className="hidden sm:block footnote text-secondary">As of {shortDate(localToday())}</span>
           <Button onClick={() => setFormOpen(true)} disabled={noCustomers}>
             <Plus size={18} /> New sale
           </Button>

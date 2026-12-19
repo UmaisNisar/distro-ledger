@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { PasswordField, TextField } from '../../components/fields'
 import { ThemeToggle } from '../../components/ThemeToggle'
 import { Button } from '../../components/ui'
+import { apiStatus } from '../../lib/api'
 import { notify } from '../../lib/toast'
 import type { ReactNode } from 'react'
 
@@ -29,7 +30,9 @@ export function LoginPage() {
       await login(data.slug.trim().toLowerCase(), data.password)
       navigate('/')
     } catch (e) {
-      notify.fromError(e, 'Incorrect company handle or password.')
+      // A bare 401 has no message body, so name the problem instead of axios' generic text.
+      if (apiStatus(e) === 401) notify.error('Incorrect company handle or password.')
+      else notify.fromError(e, 'Could not sign in. Try again.')
     }
   })
 

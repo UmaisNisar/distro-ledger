@@ -1,6 +1,6 @@
 import { Check, Copy } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Sheet } from '../../components/Sheet'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '../../components/ui'
 import type { AdminCredentials, CompanyCredentials } from '../../lib/types'
 
@@ -36,6 +36,11 @@ export function AdminCredentialsModal({ data, onClose }: { data: AdminCredential
   )
 }
 
+/**
+ * Centered modal (bottom sheet on phones) that closes only through its button: the password is
+ * not stored anywhere, so a stray backdrop click or Escape must not throw it away. Portaled to
+ * <body> and keeps keyboard focus inside while open.
+ */
 function OneTimeSecret({
   title,
   intro,
@@ -47,15 +52,48 @@ function OneTimeSecret({
   rows: { label: string; value: string; mono?: boolean }[]
   onClose: () => void
 }) {
-  return (
-    <Sheet open onClose={onClose} title={title} footer={<Button block onClick={onClose}>Done</Button>}>
-      <p className="subhead text-secondary mb-3">
-        {intro} The password is shown only once — copy it now.
-      </p>
-      {rows.map((r) => (
-        <CopyRow key={r.label} {...r} />
-      ))}
-    </Sheet>
+  const id = useId()
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => box.current?.focus(), [])
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      // Deliberately ignored; also keep it from reaching any drawer listening on the document.
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    if (e.key !== 'Tab' || !box.current) return
+    const items = box.current.querySelectorAll<HTMLElement>('input, button:not([disabled])')
+    if (items.length === 0) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === box.current)) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
+  return createPortal(
+    <div className="modal modal-open modal-bottom sm:modal-middle" role="dialog" aria-modal="true" aria-labelledby={`${id}-t`} onKeyDown={onKeyDown}>
+      <div ref={box} tabIndex={-1} className="modal-box modal-pop sm:max-w-md outline-none">
+        <h3 id={`${id}-t`} className="title-2">{title}</h3>
+        <p className="subhead text-secondary mt-1 mb-4">
+          {intro} The password is shown only once and cannot be looked up later. Copy it now.
+        </p>
+        {rows.map((r) => (
+          <CopyRow key={r.label} {...r} />
+        ))}
+        <div className="mt-5">
+          <Button block onClick={onClose}>Done — I&apos;ve saved it</Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 

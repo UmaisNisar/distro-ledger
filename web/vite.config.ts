@@ -8,9 +8,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // Proxy API calls to the .NET backend during local dev.
+      // Proxy API calls to the .NET backend during local dev. The e2e suite points this at
+      // its own API port (API_PROXY_TARGET) so it never reuses a dev API wired to a real DB.
       '/api': {
-        target: 'http://localhost:5080',
+        target: process.env.API_PROXY_TARGET ?? 'http://localhost:5080',
         changeOrigin: true,
       },
     },

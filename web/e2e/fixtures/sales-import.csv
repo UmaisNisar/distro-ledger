@@ -1,0 +1,5 @@
+Date,Customer Name,NTN #,Amount,Payment Status,Payment Method,Notes
+2025-06-15,Imported Alpha,111-A,1500,Paid,Cash,first
+2025-06-16,Imported Beta,,"2,500",Unpaid,,
+2025-06-17,Imported Alpha,111-A,700,Paid,Bank,
+2025-06-18,Broken Row,,abc,Paid,,

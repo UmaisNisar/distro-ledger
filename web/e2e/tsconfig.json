@@ -1,0 +1,16 @@
+{
+  // Type-checks the Playwright suite and config (not part of the app build):
+  // npx tsc -p e2e
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "noUnusedLocals": true
+  },
+  "include": ["./**/*.ts", "../playwright.config.ts"]
+}

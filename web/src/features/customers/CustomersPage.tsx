@@ -1,5 +1,6 @@
 import { CalendarDays, ChevronLeft, Pencil, Plus, Receipt, Search, Trash2, Users, Wallet } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { useConfirm } from '../../components/ConfirmProvider'
@@ -8,8 +9,11 @@ import { Page } from '../../components/Page'
 import { Segmented } from '../../components/fields'
 import { Button, EmptyState, PaymentBadge, SkeletonRows, StatTile } from '../../components/ui'
 import { SaleRowCard } from '../../components/rows'
+import { apiStatus } from '../../lib/api'
 import { compactAmount, dayMonth, money, moneyCompact, shortDate } from '../../lib/format'
 import {
+  forgetCustomer,
+  isCustomerId,
   useCustomer,
   useCustomers,
   useCustomerSummary,
@@ -32,19 +36,14 @@ export function CustomersPage() {
   const symbol = company?.currencySymbol ?? 'Rs'
   const navigate = useNavigate()
   const { id: routeId } = useParams()
-  const confirm = useConfirm()
-  const del = useDeleteCustomer()
 
-  const year = new Date().getFullYear()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'az' | 'top'>('az')
   const [selectedId, setSelectedId] = useState<string | undefined>(routeId)
   const [formOpen, setFormOpen] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
-  const [salesPage, setSalesPage] = useState(1)
-  const SALES_PER_PAGE = 10
-  // Mobile is a master→detail flow: the list, then the selected customer full-screen.
-  const [mobileDetail, setMobileDetail] = useState(false)
+  // Below xl the page is a master→detail flow: the list, then the selected customer full-width.
+  // A deep link (e.g. from Receivables) opens straight on the customer.
+  const [mobileDetail, setMobileDetail] = useState(!!routeId)
 
   const list = useCustomers(q || undefined)
   const rows = useMemo(() => {
@@ -61,51 +60,22 @@ export function CustomersPage() {
     if (!selectedId && rows.length) setSelectedId(rows[0].id)
   }, [rows, selectedId])
 
-  const detail = useCustomer(selectedId)
-  const summary = useCustomerSummary(selectedId, year)
-  const detailSales = useSales({ customerId: selectedId, year, pageSize: 1000 })
-
-  // Reset the sales list to page 1 whenever the selected customer changes.
-  useEffect(() => {
-    setSalesPage(1)
-  }, [selectedId])
-
   const select = (cid: string) => {
     setSelectedId(cid)
     setMobileDetail(true)
     navigate(`/customers/${cid}`, { replace: true })
   }
 
-  const onDelete = async () => {
-    if (!detail.data) return
-    const ok = await confirm({
-      title: `Delete ${detail.data.name}?`,
-      message: 'Customers with existing sales cannot be deleted.',
-      confirmLabel: 'Delete',
-      danger: true,
-    })
-    if (!ok) return
-    try {
-      await del.mutateAsync(detail.data.id)
-      notify.success('Customer deleted')
-      setSelectedId(undefined)
-      setMobileDetail(false)
-      navigate('/customers', { replace: true })
-    } catch (e) {
-      notify.fromError(e)
-    }
+  // After a delete, select the row next to the deleted one in the list as it was shown (the
+  // deleted row is skipped even if this render's list still has it).
+  const onDeleted = (deletedId: string) => {
+    const at = rows.findIndex((c) => c.id === deletedId)
+    const rest = rows.filter((c) => c.id !== deletedId)
+    const next = rest[Math.min(Math.max(at, 0), rest.length - 1)]
+    setSelectedId(next?.id)
+    setMobileDetail(false)
+    navigate(next ? `/customers/${next.id}` : '/customers', { replace: true })
   }
-
-  const chartData = (summary.data?.months ?? []).map((m) => ({
-    monthName: m.monthName,
-    total: m.sales,
-    transactions: m.transactions,
-  }))
-  const lastSale = detailSales.data?.items[0]?.date
-
-  const allDetailSales = detailSales.data?.items ?? []
-  const salesPageCount = Math.max(1, Math.ceil(allDetailSales.length / SALES_PER_PAGE))
-  const pagedSales = allDetailSales.slice((salesPage - 1) * SALES_PER_PAGE, salesPage * SALES_PER_PAGE)
 
   return (
     <Page
@@ -113,9 +83,9 @@ export function CustomersPage() {
       subtitle={list.data ? `${list.data.length} on file` : undefined}
       action={<Button onClick={() => setFormOpen(true)}><Plus size={18} /> New customer</Button>}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
-        {/* List (hidden on mobile once a customer is opened) */}
-        <div className={`panel p-4 flex-col gap-3 min-w-0 ${mobileDetail ? 'hidden lg:flex' : 'flex'}`}>
+      <div className="grid grid-cols-1 xl:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
+        {/* List (hidden below xl once a customer is opened) */}
+        <div className={`panel p-4 flex-col gap-3 min-w-0 ${mobileDetail ? 'hidden xl:flex' : 'flex'}`}>
           <label className="input flex items-center gap-2 w-full">
             <Search size={18} className="opacity-60 shrink-0" />
             <input className="grow" placeholder="Search name or tax ID…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -129,7 +99,11 @@ export function CustomersPage() {
               { value: 'top', label: 'Top sales' },
             ]}
           />
-          <div className="flex flex-col gap-1 min-h-[200px] lg:max-h-[64vh] lg:overflow-y-auto -m-1 p-1">
+          <div className="flex justify-between gap-3 px-2.5 section-header">
+            <span>Customer</span>
+            <span>All-time sales</span>
+          </div>
+          <div className="flex flex-col gap-1 min-h-[200px] xl:max-h-[64vh] xl:overflow-y-auto -m-1 p-1">
             {list.isLoading ? (
               <SkeletonRows count={6} />
             ) : rows.length === 0 ? (
@@ -155,7 +129,7 @@ export function CustomersPage() {
                         {c.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${c.taxId}` : c.city || 'No tax ID'}
                       </span>
                     </span>
-                    <span className="tabular text-[0.85rem] shrink-0" title={money(c.totalSales, symbol)}>{compactAmount(c.totalSales)}</span>
+                    <span className="tabular text-[0.85rem] shrink-0" title={`All-time sales: ${money(c.totalSales, symbol)}`}>{compactAmount(c.totalSales)}</span>
                   </button>
                 )
               })
@@ -163,12 +137,12 @@ export function CustomersPage() {
           </div>
         </div>
 
-        {/* Detail (full-screen on mobile once opened) */}
-        <div className={`min-w-0 ${mobileDetail ? '' : 'hidden lg:block'}`}>
+        {/* Detail (full-width below xl once opened) */}
+        <div className={`min-w-0 ${mobileDetail ? '' : 'hidden xl:block'}`}>
           <button
             type="button"
             onClick={() => setMobileDetail(false)}
-            className="lg:hidden inline-flex items-center gap-1 mb-3 text-sm font-semibold text-secondary hover:text-base-content transition-colors"
+            className="xl:hidden inline-flex items-center gap-1 mb-3 text-sm font-semibold text-secondary hover:text-base-content transition-colors"
           >
             <ChevronLeft size={16} /> All customers
           </button>
@@ -178,113 +152,221 @@ export function CustomersPage() {
             <div className="panel py-16">
               <EmptyState icon={Users} title="No customer selected" subtitle="Pick a customer from the list, or add a new one." />
             </div>
-          ) : detail.isError ? (
-            <div className="panel py-16">
-              <EmptyState icon={Users} title="Customer not found" subtitle="It may have been deleted. Pick another customer from the list." />
-            </div>
-          ) : !detail.data ? (
-            <div className="panel"><SkeletonRows count={5} /></div>
+          ) : !isCustomerId(selectedId) ? (
+            <NotFound />
           ) : (
-            <div className="flex flex-col gap-4">
-              <div className="panel p-6 flex flex-col gap-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="title-2">{detail.data.name}</h2>
-                  <p className="subhead text-secondary mt-1 tabular">
-                    {detail.data.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${detail.data.taxId}` : 'No tax ID on file'}
-                    {detail.data.city ? ` · ${detail.data.city}` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}><Pencil size={16} /> Edit</Button>
-                  <Button variant="danger" size="sm" onClick={onDelete} loading={del.isPending} className="tooltip tooltip-bottom" data-tip="Delete customer" aria-label="Delete customer"><Trash2 size={16} /></Button>
-                  <Button size="sm" onClick={() => navigate('/sales', { state: { newForCustomerId: detail.data!.id } })}>
-                    <Plus size={16} /> New sale
-                  </Button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <StatTile size="sm" icon={Receipt} label={`${year} total`} value={moneyCompact(summary.data?.yearSales ?? 0, symbol)} invert />
-                <StatTile size="sm" icon={Wallet} label="Sales" value={String(summary.data?.yearTransactions ?? 0)} />
-                <StatTile size="sm" icon={CalendarDays} label="Last sale" value={lastSale ? dayMonth(lastSale) : '—'} />
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <span className="section-header">Sales by month · {year}</span>
-                {summary.isLoading ? (
-                  <div className="skeleton h-[120px] w-full rounded-xl" />
-                ) : (
-                  <MonthBarChart data={chartData} selected={-1} onSelect={() => {}} height={130} />
-                )}
-              </div>
-            </div>
-
-            {/* Sales list */}
-            <div className="panel overflow-hidden min-h-[260px]">
-              {detailSales.isLoading ? (
-                <div className="p-4"><SkeletonRows count={4} /></div>
-              ) : detailSales.data && detailSales.data.items.length > 0 ? (
-                <>
-                  {/* Mobile: card rows */}
-                  <div className="md:hidden">
-                    {pagedSales.map((s) => (
-                      <SaleRowCard key={s.id} sale={s} symbol={symbol} onClick={() => navigate('/sales', { state: { editSaleId: s.id } })} />
-                    ))}
-                  </div>
-                  {/* Desktop: table */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Invoice #</th>
-                          <th className="text-right">Amount</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pagedSales.map((s) => (
-                          <tr key={s.id} className="hover:bg-base-200 cursor-pointer transition-colors" onClick={() => navigate('/sales', { state: { editSaleId: s.id } })}>
-                            <td className="text-secondary whitespace-nowrap">{shortDate(s.date)}</td>
-                            <td className="tabular text-secondary whitespace-nowrap">{s.invoiceNumber}</td>
-                            <td className="text-right tabular font-semibold" title={money(s.amount, symbol)}>{moneyCompact(s.amount, symbol)}</td>
-                            <td><PaymentBadge status={s.paymentStatus} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {/* Pagination */}
-                  {salesPageCount > 1 && (
-                    <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-base-300">
-                      <span className="footnote text-secondary">
-                        Page {salesPage} of {salesPageCount} · {allDetailSales.length} sales
-                      </span>
-                      <div className="join">
-                        <button className="btn btn-sm join-item" disabled={salesPage <= 1} onClick={() => setSalesPage((p) => Math.max(1, p - 1))}>
-                          Prev
-                        </button>
-                        <button className="btn btn-sm join-item" disabled={salesPage >= salesPageCount} onClick={() => setSalesPage((p) => Math.min(salesPageCount, p + 1))}>
-                          Next
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <EmptyState icon={CalendarDays} title="No sales this year" subtitle={`Nothing recorded for ${year}.`} />
-              )}
-            </div>
-          </div>
+            // Keyed by id: a newly selected customer starts from empty skeletons, never from the
+            // previous customer's data, so no action can point at the wrong customer.
+            <CustomerDetail key={selectedId} id={selectedId} symbol={symbol} onDeleted={onDeleted} />
           )}
         </div>
       </div>
 
       {formOpen && <CustomerForm open={formOpen} onClose={() => setFormOpen(false)} />}
-      {editOpen && detail.data && (
-        <CustomerForm open={editOpen} onClose={() => setEditOpen(false)} customer={detail.data} />
-      )}
     </Page>
+  )
+}
+
+function NotFound() {
+  return (
+    <div className="panel py-16">
+      <EmptyState icon={Users} title="Customer not found" subtitle="It may have been deleted. Pick another customer from the list." />
+    </div>
+  )
+}
+
+const SALES_PER_PAGE = 10
+// MonthBarChart below is 130px of bars + an 8px gap + a 16px month-label line.
+const CHART_HEIGHT = 130
+const CHART_BLOCK_HEIGHT = CHART_HEIGHT + 24
+
+function CustomerDetail({ id, symbol, onDeleted }: { id: string; symbol: string; onDeleted: (id: string) => void }) {
+  const { company } = useAuth()
+  const navigate = useNavigate()
+  const confirm = useConfirm()
+  const qc = useQueryClient()
+  const del = useDeleteCustomer()
+  const year = new Date().getFullYear()
+  const [editOpen, setEditOpen] = useState(false)
+  const [salesPage, setSalesPage] = useState(1)
+
+  const detail = useCustomer(id)
+  const summary = useCustomerSummary(id, year)
+  const detailSales = useSales({ customerId: id, year, pageSize: 1000 })
+  const c = detail.data
+
+  // Drop a deleted customer's cache only as this view goes away: removing it while this view
+  // still reads it would make the view fetch it again (404).
+  const deleted = useRef(false)
+  useEffect(() => () => {
+    if (deleted.current) forgetCustomer(qc, id)
+  }, [qc, id])
+
+  if (detail.isError) {
+    if (apiStatus(detail.error) === 404) return <NotFound />
+    return (
+      <div className="panel py-16">
+        <EmptyState
+          icon={Users}
+          title="Couldn't load this customer"
+          subtitle="Check your connection and try again."
+          action={<Button variant="secondary" size="sm" onClick={() => detail.refetch()}>Try again</Button>}
+        />
+      </div>
+    )
+  }
+
+  const onDelete = async () => {
+    if (!c) return
+    const ok = await confirm({
+      title: `Delete ${c.name}?`,
+      message: 'Customers with existing sales cannot be deleted.',
+      confirmLabel: 'Delete',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      await del.mutateAsync(c.id)
+      deleted.current = true
+      notify.success('Customer deleted')
+      onDeleted(c.id)
+    } catch (e) {
+      notify.fromError(e)
+    }
+  }
+
+  const chartData = (summary.data?.months ?? []).map((m) => ({
+    monthName: m.monthName,
+    total: m.sales,
+    transactions: m.transactions,
+  }))
+  const allDetailSales = detailSales.data?.items ?? []
+  const lastSale = allDetailSales[0]?.date
+  const salesPageCount = Math.max(1, Math.ceil(allDetailSales.length / SALES_PER_PAGE))
+  // Clamped: a refetch with fewer sales (e.g. one deleted) must not leave us past the last page.
+  const page = Math.min(salesPage, salesPageCount)
+  const pagedSales = allDetailSales.slice((page - 1) * SALES_PER_PAGE, page * SALES_PER_PAGE)
+  // When there are several pages, pad the last one to a full page so the pager never moves.
+  const fillers = salesPageCount > 1 ? SALES_PER_PAGE - pagedSales.length : 0
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="panel p-6 flex flex-col gap-5" aria-busy={!c || !summary.data}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            {c ? (
+              <>
+                <h2 className="title-2 line-clamp-2 [overflow-wrap:anywhere]" title={c.name}>{c.name}</h2>
+                <p className="subhead text-secondary mt-1 tabular [overflow-wrap:anywhere]">
+                  {c.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${c.taxId}` : 'No tax ID on file'}
+                  {c.city ? ` · ${c.city}` : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="skeleton h-[1.62rem] w-56 max-w-full" />
+                <div className="skeleton h-[1.24rem] w-40 max-w-full mt-1" />
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" disabled={!c} onClick={() => setEditOpen(true)}><Pencil size={16} /> Edit</Button>
+            <Button variant="danger" size="sm" disabled={!c} onClick={onDelete} loading={del.isPending} className="tooltip tooltip-bottom" data-tip="Delete customer" aria-label="Delete customer"><Trash2 size={16} /></Button>
+            <Button size="sm" disabled={!c} onClick={() => navigate('/sales', { state: { newForCustomerId: id } })}>
+              <Plus size={16} /> New sale
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <StatTile size="sm" icon={Receipt} label={`${year} total`} value={summary.data ? moneyCompact(summary.data.yearSales, symbol) : '—'} invert />
+          <StatTile size="sm" icon={Wallet} label={`${year} sales`} value={summary.data ? String(summary.data.yearTransactions) : '—'} />
+          <StatTile size="sm" icon={CalendarDays} label="Last sale" value={lastSale ? dayMonth(lastSale) : '—'} />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="section-header">Sales by month · {year}</span>
+          {summary.data ? (
+            <MonthBarChart data={chartData} selected={-1} onSelect={() => {}} height={CHART_HEIGHT} />
+          ) : (
+            <div className="skeleton w-full rounded-xl" style={{ height: CHART_BLOCK_HEIGHT }} />
+          )}
+        </div>
+      </div>
+
+      {/* Sales list */}
+      <div className="panel overflow-hidden min-h-[260px]">
+        {detailSales.isError ? (
+          <EmptyState icon={CalendarDays} title="Couldn't load sales" subtitle="Check your connection and try again." />
+        ) : !detailSales.data ? (
+          <div className="p-4"><SkeletonRows count={4} /></div>
+        ) : allDetailSales.length > 0 ? (
+          <>
+            {/* Mobile: card rows */}
+            <div className="md:hidden">
+              {pagedSales.map((s) => (
+                <SaleRowCard key={s.id} sale={s} symbol={symbol} onClick={() => navigate('/sales', { state: { editSaleId: s.id } })} />
+              ))}
+              {Array.from({ length: fillers }, (_, i) => (
+                <div key={`filler-${i}`} aria-hidden className="invisible border-b border-transparent">
+                  <SaleRowCard sale={pagedSales[0]} symbol={symbol} />
+                </div>
+              ))}
+            </div>
+            {/* Desktop: table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Invoice #</th>
+                    <th className="text-right">Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedSales.map((s) => (
+                    <tr key={s.id} className="hover:bg-base-200 cursor-pointer transition-colors" onClick={() => navigate('/sales', { state: { editSaleId: s.id } })}>
+                      <td className="text-secondary whitespace-nowrap">{shortDate(s.date)}</td>
+                      <td className="tabular text-secondary whitespace-nowrap">{s.invoiceNumber}</td>
+                      <td className="text-right tabular font-semibold whitespace-nowrap" title={money(s.amount, symbol)}>{moneyCompact(s.amount, symbol)}</td>
+                      <td><PaymentBadge status={s.paymentStatus} /></td>
+                    </tr>
+                  ))}
+                  {Array.from({ length: fillers }, (_, i) => (
+                    <tr key={`filler-${i}`} aria-hidden className="invisible">
+                      <td>&nbsp;</td>
+                      <td />
+                      <td />
+                      <td><PaymentBadge status={pagedSales[0].paymentStatus} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* Pagination */}
+            {salesPageCount > 1 && (
+              <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-base-300">
+                <span className="footnote text-secondary">
+                  Page {page} of {salesPageCount} · {allDetailSales.length} sales
+                </span>
+                <div className="join">
+                  <button className="btn btn-sm join-item" disabled={page <= 1} onClick={() => setSalesPage(page - 1)}>
+                    Prev
+                  </button>
+                  <button className="btn btn-sm join-item" disabled={page >= salesPageCount} onClick={() => setSalesPage(page + 1)}>
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <EmptyState icon={CalendarDays} title="No sales this year" subtitle={`Nothing recorded for ${year}.`} />
+        )}
+      </div>
+
+      {editOpen && c && <CustomerForm open={editOpen} onClose={() => setEditOpen(false)} customer={c} />}
+    </div>
   )
 }

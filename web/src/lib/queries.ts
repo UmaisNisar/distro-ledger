@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './api'
+import { api, apiStatus } from './api'
 import type {
   Company,
   Customer,
@@ -96,6 +96,12 @@ export function useInvoice(id: string | undefined) {
 }
 
 // ---------- Customers ----------
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** Customer ids are GUIDs; anything else (a mistyped URL) is not worth a request. */
+export const isCustomerId = (id: string | undefined): id is string => !!id && GUID.test(id)
+// A missing customer stays missing: fail at once instead of retrying a 404.
+const customerRetry = (failures: number, error: unknown) => failures < 1 && apiStatus(error) !== 404
+
 export function useCustomers(q?: string) {
   return useQuery({
     queryKey: ['customers', q ?? ''],
@@ -105,22 +111,24 @@ export function useCustomers(q?: string) {
   })
 }
 
+// No placeholderData on the two below: showing the previous customer's data under a newly
+// selected one mixes two customers on screen.
 export function useCustomer(id: string | undefined) {
   return useQuery({
     queryKey: ['customer', id],
-    enabled: !!id,
+    enabled: isCustomerId(id),
     queryFn: async () => (await api.get<Customer>(`/api/customers/${id}`)).data,
-    placeholderData: keepPreviousData,
+    retry: customerRetry,
   })
 }
 
 export function useCustomerSummary(id: string | undefined, year: number) {
   return useQuery({
     queryKey: ['customer-summary', id, year],
-    enabled: !!id,
+    enabled: isCustomerId(id),
     queryFn: async () =>
       (await api.get<CustomerSummary>(`/api/customers/${id}/summary?year=${year}`)).data,
-    placeholderData: keepPreviousData,
+    retry: customerRetry,
   })
 }
 
@@ -134,6 +142,7 @@ export function useSaveCustomer() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['customers'] })
       qc.invalidateQueries({ queryKey: ['customer'] })
+      qc.invalidateQueries({ queryKey: ['overview'] })
     },
   })
 }
@@ -141,16 +150,31 @@ export function useSaveCustomer() {
 export function useDeleteCustomer() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => api.delete(`/api/customers/${id}`),
+    mutationFn: async (id: string) => {
+      try {
+        await api.delete(`/api/customers/${id}`)
+      } catch (e) {
+        // Already gone (e.g. deleted in another tab) is the end state the user asked for.
+        if (apiStatus(e) !== 404) throw e
+      }
+    },
     onSuccess: (_r, id) => {
-      // Drop the deleted customer's cached detail so no view can keep showing it.
-      qc.removeQueries({ queryKey: ['customer', id] })
-      qc.removeQueries({ queryKey: ['customer-summary', id] })
-      // Returned so mutateAsync waits for the refetched list: clearing the selection while the
-      // old list is still shown would auto-select the deleted customer again (and 404).
-      return qc.invalidateQueries({ queryKey: ['customers'] })
+      // Take the customer out of every cached list now, so nothing can select it again while
+      // the lists refetch.
+      qc.setQueriesData<Customer[]>({ queryKey: ['customers'] }, (old) => old?.filter((c) => c.id !== id))
+      void qc.invalidateQueries({ queryKey: ['customers'] })
+      void qc.invalidateQueries({ queryKey: ['overview'] })
     },
   })
+}
+
+/**
+ * Drops a deleted customer's cached detail. Call only once no mounted view reads it: a view
+ * whose query is removed under it fetches the customer again (404).
+ */
+export function forgetCustomer(qc: ReturnType<typeof useQueryClient>, id: string) {
+  qc.removeQueries({ queryKey: ['customer', id] })
+  qc.removeQueries({ queryKey: ['customer-summary', id] })
 }
 
 // ---------- Receivables ----------

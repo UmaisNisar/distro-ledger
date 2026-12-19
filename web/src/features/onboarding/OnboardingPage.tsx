@@ -1,13 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 import { useAuth } from '../../auth/AuthContext'
 import { PasswordField, SelectField, TextField } from '../../components/fields'
 import { Button } from '../../components/ui'
+import { apiFieldErrors, apiStatus } from '../../lib/api'
 import { notify } from '../../lib/toast'
-import { ACCENT_PRESETS, applyAccent } from '../../theme/theme'
+import { ACCENT_PRESETS, DEFAULT_ACCENT, applyAccent } from '../../theme/theme'
 import { AuthShell } from '../auth/LoginPage'
 
 const schema = z
@@ -34,11 +35,20 @@ const STEP_FIELDS: (keyof Form)[][] = [
   ['password', 'confirm'],
 ]
 const CURRENCY: Record<string, string> = { PKR: 'Rs', USD: '$', EUR: '€', GBP: '£', INR: '₹', AED: 'AED' }
+const BRANDING_DEFAULTS = { themeColor: DEFAULT_ACCENT, currencyCode: 'PKR', currencySymbol: 'Rs', taxIdLabel: 'NTN #', invoicePrefix: 'INV' } as const
+const LAST_STEP = STEP_FIELDS.length - 1
 
 export function OnboardingPage() {
   const { onboard } = useAuth()
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
+  // When a step advances, the next button appears under the pointer: the second click of a
+  // double-click must not land on it (it would skip Branding or submit an empty password step).
+  const advancedAt = useRef(0)
+  const advanceTo = (s: number) => {
+    advancedAt.current = Date.now()
+    setStep(s)
+  }
 
   const {
     register,
@@ -46,38 +56,74 @@ export function OnboardingPage() {
     trigger,
     watch,
     setValue,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<Form>({
     resolver: zodResolver(schema),
     mode: 'onChange',
-    defaultValues: { themeColor: '#17613F', currencyCode: 'PKR', currencySymbol: 'Rs', taxIdLabel: 'NTN #', invoicePrefix: 'INV' },
+    defaultValues: { ...BRANDING_DEFAULTS },
   })
   const themeColor = watch('themeColor')
 
   const next = async () => {
-    if (await trigger(STEP_FIELDS[step])) setStep((s) => Math.min(s + 1, 2))
+    if (await trigger(STEP_FIELDS[step])) advanceTo(Math.min(step + 1, LAST_STEP))
   }
 
-  const onSubmit = handleSubmit(async (data) => {
+  const create = handleSubmit(async (data) => {
     try {
       const { confirm, ...payload } = data
       void confirm
       await onboard(payload)
       navigate('/')
     } catch (e) {
-      notify.fromError(e, 'Could not create your workspace.')
+      // Put server-side field problems (taken handle, invalid value) on the field, on its own step.
+      const fieldErrors: Partial<Record<keyof Form, string>> = { ...apiFieldErrors(e) }
+      if (apiStatus(e) === 409) fieldErrors.slug = 'That handle is already taken. Choose another.'
+      const firstStep = STEP_FIELDS.findIndex((fields) => fields.some((f) => fieldErrors[f]))
+      if (firstStep === -1) {
+        notify.fromError(e, 'Could not create your workspace.')
+        return
+      }
+      for (const fields of STEP_FIELDS)
+        for (const f of fields) {
+          const message = fieldErrors[f]
+          if (message) setError(f, { type: 'server', message })
+        }
+      setStep(firstStep)
     }
   })
 
+  // One submit path for every step: Continue (and Enter) only advance; the last step creates the workspace.
+  // Continue and Create are separate keyed buttons, so the clicked button never turns into a submit mid-click.
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    if (Date.now() - advancedAt.current < 400) {
+      e.preventDefault()
+      return
+    }
+    if (step < LAST_STEP) {
+      e.preventDefault()
+      void next()
+      return
+    }
+    void create(e)
+  }
+
+  const skipBranding = () => {
+    for (const [key, value] of Object.entries(BRANDING_DEFAULTS) as [keyof typeof BRANDING_DEFAULTS, string][])
+      setValue(key, value, { shouldValidate: true })
+    applyAccent(DEFAULT_ACCENT)
+    advanceTo(LAST_STEP)
+  }
+
   return (
-    <AuthShell title="Set up your company" subtitle={`Step ${step + 1} of 3`}>
+    <AuthShell title="Set up your company" subtitle={`Step ${step + 1} of 3`} align="top">
       <ul className="steps w-full mb-5">
         <li className={`step ${step >= 0 ? 'step-primary' : ''}`}>Company</li>
         <li className={`step ${step >= 1 ? 'step-primary' : ''}`}>Branding</li>
         <li className={`step ${step >= 2 ? 'step-primary' : ''}`}>Password</li>
       </ul>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-1">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-1">
         {step === 0 && (
           <>
             <TextField
@@ -144,18 +190,23 @@ export function OnboardingPage() {
           </>
         )}
 
+        {/* flex-1, not btn-block: a 100%-wide button next to Back overflowed the form */}
         <div className="flex gap-2 mt-3">
-          {step > 0 && <Button type="button" variant="secondary" onClick={() => setStep((s) => s - 1)}>Back</Button>}
-          {step < 2 ? (
-            <Button type="button" block onClick={next}>Continue</Button>
+          {step > 0 && (
+            <Button key="back" type="button" variant="secondary" disabled={isSubmitting} onClick={() => setStep((s) => s - 1)}>
+              Back
+            </Button>
+          )}
+          {step < LAST_STEP ? (
+            <Button key="continue" type="submit" className="flex-1 min-w-0">Continue</Button>
           ) : (
-            <Button type="submit" block loading={isSubmitting}>Create workspace</Button>
+            <Button key="create" type="submit" className="flex-1 min-w-0" loading={isSubmitting}>Create workspace</Button>
           )}
         </div>
         {step === 1 && (
           <button
             type="button"
-            onClick={() => setStep(2)}
+            onClick={skipBranding}
             className="mx-auto mt-2 text-sm font-semibold text-secondary hover:text-base-content transition-colors"
           >
             Skip — use defaults

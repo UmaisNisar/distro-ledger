@@ -1,16 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Download, Upload } from 'lucide-react'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useAuth } from '../../auth/AuthContext'
 import { Page } from '../../components/Page'
 import { TextField } from '../../components/fields'
 import { Button, SectionHeader } from '../../components/ui'
-import { api } from '../../lib/api'
+import { api, apiErrorMessage } from '../../lib/api'
 import { useImportCustomers, useImportSales, useUpdateSettings } from '../../lib/queries'
+import type { Company, ImportResult } from '../../lib/types'
 import { notify } from '../../lib/toast'
-import { ACCENT_PRESETS, applyAccent } from '../../theme/theme'
+import { ACCENT_PRESETS, DEFAULT_ACCENT, applyAccent } from '../../theme/theme'
 
 const schema = z.object({
   name: z.string().min(1, 'Required').max(200),
@@ -25,6 +26,25 @@ const schema = z.object({
 })
 type Form = z.infer<typeof schema>
 
+function toForm(company: Company | null): Form {
+  return {
+    name: company?.name ?? '',
+    themeColor: company?.themeColor ?? DEFAULT_ACCENT,
+    currencyCode: company?.currencyCode ?? 'PKR',
+    currencySymbol: company?.currencySymbol ?? 'Rs',
+    taxIdLabel: company?.taxIdLabel ?? 'NTN #',
+    invoicePrefix: company?.invoicePrefix ?? 'INV',
+    address: company?.address ?? '',
+    phone: company?.phone ?? '',
+    city: company?.city ?? '',
+  }
+}
+
+type ImportKind = 'sales' | 'customers'
+type ImportOutcome = { kind: ImportKind; result: ImportResult } | { kind: ImportKind; error: string }
+/** Row problems listed inline; a huge file's remainder is summarised as a count. */
+const MAX_ROW_ERRORS = 100
+
 export function SettingsPage() {
   const { company, setCompany } = useAuth()
   const update = useUpdateSettings()
@@ -32,28 +52,28 @@ export function SettingsPage() {
   const importCustomers = useImportCustomers()
   const fileRef = useRef<HTMLInputElement>(null)
   const customersFileRef = useRef<HTMLInputElement>(null)
+  const [lastImport, setLastImport] = useState<ImportOutcome | null>(null)
 
   const {
     register,
     handleSubmit,
     watch,
     setValue,
+    reset,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      name: company?.name ?? '',
-      themeColor: company?.themeColor ?? '#17613F',
-      currencyCode: company?.currencyCode ?? 'PKR',
-      currencySymbol: company?.currencySymbol ?? 'Rs',
-      taxIdLabel: company?.taxIdLabel ?? 'NTN #',
-      invoicePrefix: company?.invoicePrefix ?? 'INV',
-      address: company?.address ?? '',
-      phone: company?.phone ?? '',
-      city: company?.city ?? '',
-    },
+    defaultValues: toForm(company),
   })
   const themeColor = watch('themeColor')
+
+  // The accent swatches preview live on the whole app. Leaving the page without saving must put the
+  // saved accent back; after a save the saved accent is the new one.
+  const savedAccent = useRef(company?.themeColor ?? DEFAULT_ACCENT)
+  useEffect(() => {
+    savedAccent.current = company?.themeColor ?? DEFAULT_ACCENT
+  }, [company?.themeColor])
+  useEffect(() => () => applyAccent(savedAccent.current), [])
 
   const onSubmit = handleSubmit(async (data) => {
     try {
@@ -65,29 +85,21 @@ export function SettingsPage() {
         logoUrl: company?.logoUrl ?? null,
       })
       setCompany(updated)
+      reset(toForm(updated)) // the saved values become the baseline, so Save disables again
       notify.success('Settings saved')
     } catch (e) {
       notify.fromError(e)
     }
   })
 
-  const onImport = async (file: File) => {
+  // One result, shown in the Data panel (not toasts), including the per-row problems the server returns.
+  const runImport = async (kind: ImportKind, file: File) => {
+    setLastImport(null)
     try {
-      const r = await importSales.mutateAsync(file)
-      notify.success(`Imported ${r.imported} sale${r.imported === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped}` : ''}`)
-      if (r.errors.length) notify.error(`${r.errors.length} row(s) had issues`)
+      const result = await (kind === 'sales' ? importSales : importCustomers).mutateAsync(file)
+      setLastImport({ kind, result })
     } catch (e) {
-      notify.fromError(e)
-    }
-  }
-
-  const onImportCustomers = async (file: File) => {
-    try {
-      const r = await importCustomers.mutateAsync(file)
-      notify.success(`Imported ${r.imported} customer${r.imported === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped} (blank or already existing)` : ''}`)
-      if (r.errors.length) notify.error(`${r.errors.length} row(s) had issues`)
-    } catch (e) {
-      notify.fromError(e)
+      setLastImport({ kind, error: apiErrorMessage(e, 'The file could not be imported.') })
     }
   }
 
@@ -184,7 +196,7 @@ export function SettingsPage() {
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0]
-            if (f) onImport(f)
+            if (f) void runImport('sales', f)
             e.target.value = ''
           }}
         />
@@ -195,7 +207,7 @@ export function SettingsPage() {
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0]
-            if (f) onImportCustomers(f)
+            if (f) void runImport('customers', f)
             e.target.value = ''
           }}
         />
@@ -213,7 +225,50 @@ export function SettingsPage() {
             <Download size={16} /> Export customers
           </Button>
         </div>
+        <ImportResultView pending={importSales.isPending || importCustomers.isPending} outcome={lastImport} />
       </div>
     </Page>
+  )
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** Reserves two lines (summary + issues toggle) so a result appearing never moves the page. */
+function ImportResultView({ pending, outcome }: { pending: boolean; outcome: ImportOutcome | null }) {
+  const rowErrors = outcome && 'result' in outcome ? outcome.result.errors : []
+  let line: string
+  let tone = 'text-tertiary'
+  if (pending) line = 'Importing…'
+  else if (!outcome) line = 'Import results appear here.'
+  else if ('error' in outcome) {
+    line = `Import failed: ${outcome.error}`
+    tone = 'text-error'
+  } else {
+    const { imported, skipped } = outcome.result
+    line = `${plural(imported, outcome.kind === 'sales' ? 'sale' : 'customer')} imported${skipped ? `, ${skipped} skipped` : ''}.`
+    tone = 'text-secondary'
+  }
+
+  return (
+    <div className="mt-3 footnote min-h-[2.1rem]">
+      <p role="status" aria-live="polite" className={`${tone} ${outcome && !pending ? 'font-semibold' : ''}`}>
+        {line}
+      </p>
+      {!pending && rowErrors.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-error font-semibold w-fit">
+            {plural(rowErrors.length, 'row')} had issues — show
+          </summary>
+          <ul className="mt-1.5 max-h-48 overflow-y-auto rounded-lg border border-base-300 px-3 py-2 text-secondary">
+            {rowErrors.slice(0, MAX_ROW_ERRORS).map((msg, i) => (
+              <li key={i} className="py-0.5 break-words">{msg}</li>
+            ))}
+            {rowErrors.length > MAX_ROW_ERRORS && (
+              <li className="py-0.5 text-tertiary">…and {rowErrors.length - MAX_ROW_ERRORS} more</li>
+            )}
+          </ul>
+        </details>
+      )}
+    </div>
   )
 }

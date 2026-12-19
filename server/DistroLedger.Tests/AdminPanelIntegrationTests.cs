@@ -282,6 +282,54 @@ public class AdminPanelIntegrationTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
+    [Fact]
+    public async Task Create_company_rejects_invalid_fields_with_field_errors_and_defaults_to_house_accent()
+    {
+        var admin = await ConfigAdminAsync();
+        async Task AssertFieldError(object body, string field)
+        {
+            var res = await admin.PostAsJsonAsync("/api/admin/companies", body);
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+            var errors = (await res.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("errors");
+            Assert.Contains(errors.EnumerateObject(), p => p.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var slug = Unique("val");
+        await AssertFieldError(new { name = new string('n', 300), slug }, "name");
+        await AssertFieldError(new { name = "   ", slug }, "name");
+        await AssertFieldError(new { name = "Ok", slug = new string('h', 106) }, "slug");
+        await AssertFieldError(new { name = "Ok", slug = "bad handle!" }, "slug");
+        await AssertFieldError(new { name = "Ok", slug, currencyCode = new string('C', 30) }, "currencyCode");
+        await AssertFieldError(new { name = "Ok", slug, themeColor = "red; background:url(x)" }, "themeColor");
+        await AssertFieldError(new { name = "Ok", slug, password = "abc" }, "password");
+        await AssertFieldError(new { name = "Ok", slug, password = "  abcdefg  " }, "password");   // 7 once trimmed
+
+        var res = await admin.PostAsJsonAsync("/api/admin/companies", new { name = "  Valid Co  ", slug = " " + slug.ToUpperInvariant() });
+        res.EnsureSuccessStatusCode();
+        var creds = (await res.Content.ReadFromJsonAsync<CompanyCredentials>(Json))!;
+        Assert.Equal(slug, creds.Slug);
+        var detail = await admin.GetFromJsonAsync<CompanyDetailDto>($"/api/admin/companies/{creds.Company.Id}", Json);
+        Assert.Equal("Valid Co", detail!.Name);
+        Assert.Equal("#17613F", detail.ThemeColor);
+    }
+
+    [Fact]
+    public async Task Reset_password_is_stored_exactly_as_sent_including_edge_spaces()
+    {
+        var (id, slug, _) = await OnboardAsync(Unique("spc"));
+        var admin = await ConfigAdminAsync();
+
+        var res = await admin.PostAsJsonAsync($"/api/admin/companies/{id}/reset-password", new { password = "spaced-pass-1 " });
+        res.EnsureSuccessStatusCode();
+        Assert.Equal("spaced-pass-1 ", (await res.Content.ReadFromJsonAsync<CompanyCredentials>(Json))!.Password);
+
+        var anon = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK,
+            (await anon.PostAsJsonAsync("/api/auth/login", new { slug, password = "spaced-pass-1 " })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anon.PostAsJsonAsync("/api/auth/login", new { slug, password = "spaced-pass-1" })).StatusCode);
+    }
+
     // ---- Own password ----
     [Fact]
     public async Task Db_admin_can_change_own_password_and_config_admin_cannot()
@@ -298,6 +346,14 @@ public class AdminPanelIntegrationTests : IClassFixture<ApiFactory>
         var tooShort = await admin.PostAsJsonAsync("/api/admin/me/password",
             new { currentPassword = "first-password", newPassword = "short" });
         Assert.Equal(HttpStatusCode.BadRequest, tooShort.StatusCode);
+
+        // All spaces is too short once trimmed, with a readable message (not "'New Password' must not be empty").
+        var spaces = await admin.PostAsJsonAsync("/api/admin/me/password",
+            new { currentPassword = "first-password", newPassword = new string(' ', 10) });
+        Assert.Equal(HttpStatusCode.BadRequest, spaces.StatusCode);
+        var message = (await spaces.Content.ReadFromJsonAsync<JsonElement>(Json))
+            .GetProperty("errors").EnumerateObject().Single().Value[0].GetString();
+        Assert.Equal("New password must be at least 10 characters (not counting spaces at the ends).", message);
 
         var ok = await admin.PostAsJsonAsync("/api/admin/me/password",
             new { currentPassword = "first-password", newPassword = "second-password" });

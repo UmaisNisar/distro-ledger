@@ -62,12 +62,9 @@ public static class SaleEndpoints
             if (customer is null) return Results.BadRequest(new { message = "Unknown customer." });
 
             var date = DateTime.SpecifyKind(req.Date.Date, DateTimeKind.Utc);
-            var invoiceNumber = await invoices.NextAsync(tenant.Id, tenant.InvoicePrefix, date.Year, ct);
-
             var sale = new Sale
             {
                 TenantId = tenant.Id,
-                InvoiceNumber = invoiceNumber,
                 Date = date,
                 CustomerId = customer.Id,
                 Amount = req.Amount,
@@ -76,8 +73,14 @@ public static class SaleEndpoints
                 PaymentMethod = req.PaymentMethod,
                 Notes = req.Notes
             };
-            db.Sales.Add(sale);
-            await db.SaveChangesAsync(ct);
+
+            // Number + insert in one scope: concurrent creates cannot collide on a number.
+            await invoices.InScopeAsync(async () =>
+            {
+                sale.InvoiceNumber = await invoices.NextAsync(tenant.Id, tenant.InvoicePrefix, date.Year, ct);
+                db.Sales.Add(sale);
+                return await db.SaveChangesAsync(ct);
+            }, ct);
 
             return Results.Created($"/api/sales/{sale.Id}", sale.ToDto(customer.Name));
         }).ValidateBody<SaleRequest>();
@@ -129,7 +132,7 @@ public static class SaleEndpoints
         });
     }
 
-    private static PaymentStatus DeriveStatus(decimal amount, decimal paid) =>
+    internal static PaymentStatus DeriveStatus(decimal amount, decimal paid) =>
         paid <= 0 ? PaymentStatus.Unpaid
         : paid >= amount ? PaymentStatus.Paid
         : PaymentStatus.Partial;

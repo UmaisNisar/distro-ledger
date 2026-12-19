@@ -33,8 +33,15 @@ public static class ImportExportEndpoints
             var byName = new Dictionary<string, Customer>();
             foreach (var c in customers) byName.TryAdd(Norm(c.Name), c);
 
-            int imported = 0, skipped = 0;
+            // The tenant's own tax-ID label (Settings, e.g. "GST No") is a valid header too.
+            var taxIdHeaders = new[] { tenant.TaxIdLabel, "NTN #", "NTN", "Tax ID", "TaxId" }
+                .Where(h => !string.IsNullOrWhiteSpace(h)).Select(h => h.Trim()).Distinct().ToArray();
+            var today = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+
+            int skipped = 0;
             var errors = new List<string>();
+            var warnings = new List<string>();
+            var pending = new List<Sale>();
 
             using var reader = new StreamReader(file.OpenReadStream(), Encoding.UTF8);
             using var csv = new CsvReader(reader, new CsvConfiguration(CultureInfo.InvariantCulture)
@@ -74,8 +81,60 @@ public static class ImportExportEndpoints
                     continue;
                 }
 
-                var date = ParseDate(Field(csv, "Date")) ?? DateTime.UtcNow.Date;
-                date = DateTime.SpecifyKind(date, DateTimeKind.Utc);
+                // A date that is present but unreadable is an error (never guess); a blank one
+                // falls back to today and is reported as a warning.
+                var dateRaw = Field(csv, "Date");
+                DateTime date;
+                if (dateRaw is null)
+                {
+                    date = today;
+                    warnings.Add($"Row {row}: no date, imported with today's date ({today:yyyy-MM-dd}).");
+                }
+                else if (ParseDate(dateRaw) is { } parsed)
+                {
+                    date = DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+                }
+                else
+                {
+                    errors.Add($"Row {row}: unrecognised date '{dateRaw}'.");
+                    skipped++;
+                    continue;
+                }
+
+                // Amount paid: an "Amount Paid" column wins and sets the status (a status that
+                // contradicts it is an error). Without one, Paid = full amount, Unpaid = 0, and
+                // Partial cannot be imported because the received amount is unknown.
+                var statusRaw = Field(csv, "Payment Status", "Status");
+                var status = ParseStatus(statusRaw);
+                var paidRaw = Field(csv, "Amount Paid", "Paid Amount", "Amount Received", "Received");
+                decimal amountPaid;
+                if (paidRaw is not null)
+                {
+                    if (!TryParseAmount(paidRaw, out amountPaid) || amountPaid < 0 || amountPaid > amount)
+                    {
+                        errors.Add($"Row {row}: amount paid '{paidRaw}' must be a number from 0 to the sale amount.");
+                        skipped++;
+                        continue;
+                    }
+                    var derived = SaleEndpoints.DeriveStatus(amount, amountPaid);
+                    if (statusRaw is not null && derived != status)
+                    {
+                        errors.Add($"Row {row}: status '{statusRaw}' does not match amount paid '{paidRaw}'.");
+                        skipped++;
+                        continue;
+                    }
+                    status = derived;
+                }
+                else if (status == PaymentStatus.Partial)
+                {
+                    errors.Add($"Row {row}: a Partial sale needs the amount received in an \"Amount Paid\" column.");
+                    skipped++;
+                    continue;
+                }
+                else
+                {
+                    amountPaid = status == PaymentStatus.Paid ? amount : 0m;
+                }
 
                 var key = Norm(name);
                 if (!byName.TryGetValue(key, out var customer))
@@ -84,19 +143,15 @@ public static class ImportExportEndpoints
                     {
                         TenantId = tenantId,
                         Name = name.Trim(),
-                        TaxId = Field(csv, "NTN #", "NTN", "Tax ID", "TaxId")
+                        TaxId = Field(csv, taxIdHeaders)
                     };
                     db.Customers.Add(customer);
                     byName[key] = customer;
                 }
 
-                var status = ParseStatus(Field(csv, "Payment Status", "Status"));
-                var amountPaid = status == PaymentStatus.Paid ? amount : 0m;
-
-                var sale = new Sale
+                pending.Add(new Sale
                 {
                     TenantId = tenantId,
-                    InvoiceNumber = await invoices.NextAsync(tenantId, tenant.InvoicePrefix, date.Year, ct),
                     Date = date,
                     Customer = customer,
                     Amount = amount,
@@ -104,13 +159,23 @@ public static class ImportExportEndpoints
                     PaymentStatus = status,
                     PaymentMethod = ParseMethod(Field(csv, "Payment Method", "Method")),
                     Notes = Field(csv, "Notes")
-                };
-                db.Sales.Add(sale);
-                imported++;
+                });
             }
 
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(new ImportResult(imported, skipped, errors));
+            // Numbers are reserved in file order and saved with the sales as one unit, so a failed
+            // import leaves no gap and cannot collide with sales created at the same time.
+            // Year order (stable, so file order within a year and the same numbers) locks the
+            // per-year counters in one fixed order: two concurrent imports cannot deadlock.
+            await invoices.InScopeAsync(async () =>
+            {
+                foreach (var sale in pending.OrderBy(s => s.Date.Year))
+                {
+                    sale.InvoiceNumber = await invoices.NextAsync(tenantId, tenant.InvoicePrefix, sale.Date.Year, ct);
+                    db.Sales.Add(sale);
+                }
+                return await db.SaveChangesAsync(ct);
+            }, ct);
+            return Results.Ok(new ImportResult(pending.Count, skipped, errors, warnings));
         })
         .DisableAntiforgery()
         .RequireAuthorization();
@@ -180,7 +245,7 @@ public static class ImportExportEndpoints
             }
 
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new ImportResult(imported, skipped, errors));
+            return Results.Ok(new ImportResult(imported, skipped, errors, []));
         })
         .DisableAntiforgery()
         .RequireAuthorization();
@@ -190,7 +255,7 @@ public static class ImportExportEndpoints
         {
             var query = db.Sales.Include(s => s.Customer).AsQueryable();
             if (year is not null) query = query.Where(s => s.Date.Year == year);
-            var sales = await query.OrderBy(s => s.Date).ToListAsync(ct);
+            var sales = await query.OrderBy(s => s.Date).ThenBy(s => s.InvoiceNumber).ToListAsync(ct);
 
             var sb = new StringBuilder();
             sb.AppendLine("Date,Invoice #,Customer Name,Tax ID,Amount,Amount Paid,Outstanding,Payment Status,Payment Method,Notes");
@@ -202,22 +267,22 @@ public static class ImportExportEndpoints
                     Csv(s.InvoiceNumber),
                     Csv(s.Customer?.Name),
                     Csv(s.Customer?.TaxId),
-                    s.Amount.ToString(CultureInfo.InvariantCulture),
-                    s.AmountPaid.ToString(CultureInfo.InvariantCulture),
-                    (s.Amount - s.AmountPaid).ToString(CultureInfo.InvariantCulture),
+                    Money(s.Amount),
+                    Money(s.AmountPaid),
+                    Money(s.Amount - s.AmountPaid),
                     s.PaymentStatus.ToString(),
                     s.PaymentMethod?.ToString() ?? "",
                     Csv(s.Notes)
                 }));
             }
-            return Results.File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", "sales.csv");
+            return CsvFile(sb, "sales.csv");
         }).RequireAuthorization();
 
         // ---- Export customers as CSV ----
         app.MapGet("/api/export/customers.csv", async (AppDbContext db, CancellationToken ct) =>
         {
             var rows = await db.Customers
-                .OrderBy(c => c.Name)
+                .OrderBy(c => c.Name).ThenBy(c => c.CreatedAt)
                 .Select(c => new
                 {
                     c.Name, c.TaxId, c.OtherIds, c.Phone, c.Address, c.City,
@@ -232,10 +297,10 @@ public static class ImportExportEndpoints
                 sb.AppendLine(string.Join(",", new[]
                 {
                     Csv(c.Name), Csv(c.TaxId), Csv(c.OtherIds), Csv(c.Phone),
-                    Csv(c.Address), Csv(c.City), c.Total.ToString(CultureInfo.InvariantCulture)
+                    Csv(c.Address), Csv(c.City), Money(c.Total)
                 }));
             }
-            return Results.File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", "customers.csv");
+            return CsvFile(sb, "customers.csv");
         }).RequireAuthorization();
     }
 
@@ -244,9 +309,16 @@ public static class ImportExportEndpoints
     {
         foreach (var n in names)
             if (csv.TryGetField<string>(n, out var v) && !string.IsNullOrWhiteSpace(v))
-                return v.Trim();
+                return UnescapeFormula(v.Trim());
         return null;
     }
+
+    // Cells starting with these are run as formulas by Excel/Sheets (CSV injection).
+    private static readonly char[] FormulaStarts = { '=', '+', '-', '@', '\t', '\r' };
+
+    /// <summary>Undoes the export's leading-apostrophe guard, so exported files re-import cleanly.</summary>
+    private static string UnescapeFormula(string v) =>
+        v.Length > 1 && v[0] == '\'' && FormulaStarts.Contains(v[1]) ? v[1..] : v;
 
     private static string Norm(string s) => s.Trim().ToLowerInvariant();
 
@@ -285,10 +357,19 @@ public static class ImportExportEndpoints
         _ => PaymentMethod.Other
     };
 
+    private static string Money(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>UTF-8 with a BOM, so Excel opens Urdu and accented names correctly.</summary>
+    private static IResult CsvFile(StringBuilder sb, string name) =>
+        Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(),
+            "text/csv; charset=utf-8", name);
+
     private static string Csv(string? value)
     {
         if (string.IsNullOrEmpty(value)) return "";
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
+        // A leading apostrophe makes spreadsheets treat the cell as text, not a formula.
+        if (FormulaStarts.Contains(value[0])) value = "'" + value;
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
             return "\"" + value.Replace("\"", "\"\"") + "\"";
         return value;
     }

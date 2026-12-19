@@ -122,6 +122,8 @@ export interface ImportResult {
   imported: number
   skipped: number
   errors: string[]
+  /** Rows that imported with an assumption (e.g. blank date → today). */
+  warnings?: string[]
 }
 
 // ---------- Admin ----------

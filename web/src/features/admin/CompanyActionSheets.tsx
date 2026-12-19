@@ -24,8 +24,10 @@ export function ResetPasswordSheet({
   const [error, setError] = useState<string>()
 
   const submit = async () => {
-    const value = password.trim()
-    if (value && value.length < 8) {
+    // Validate the trimmed length, but send the password exactly as typed: the server hashes
+    // it as sent and logins don't trim, so trimming here would make it unusable.
+    const value = password.trim() ? password : ''
+    if (value && password.trim().length < 8) {
       setError('At least 8 characters, or leave blank')
       return
     }

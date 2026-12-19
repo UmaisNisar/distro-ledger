@@ -235,7 +235,10 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** Reserves two lines (summary + issues toggle) so a result appearing never moves the page. */
 function ImportResultView({ pending, outcome }: { pending: boolean; outcome: ImportOutcome | null }) {
-  const rowErrors = outcome && 'result' in outcome ? outcome.result.errors : []
+  const rowErrors =
+    outcome && 'result' in outcome
+      ? [...outcome.result.errors, ...(outcome.result.warnings ?? []).map((w) => `Note: ${w}`)]
+      : []
   let line: string
   let tone = 'text-tertiary'
   if (pending) line = 'Importing…'

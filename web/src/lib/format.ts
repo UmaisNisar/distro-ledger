@@ -112,6 +112,12 @@ export function dayMonth(iso: string): string {
   }
 }
 
+/** Today's calendar date in the viewer's timezone (yyyy-MM-dd). Not `toISOString()`, which is
+ * the UTC day: in the evening west of UTC (or early morning east of it) that is another day. */
+export function localToday(): string {
+  return format(new Date(), 'yyyy-MM-dd')
+}
+
 export function inputDate(iso: string): string {
   try {
     return format(calendarDate(iso), 'yyyy-MM-dd')

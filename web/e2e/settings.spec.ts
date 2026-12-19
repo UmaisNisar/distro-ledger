@@ -18,8 +18,13 @@ async function exportFile(page: Page, button: string): Promise<{ name: string; l
   await page.getByRole('button', { name: button }).click()
   const d = await download
   const text = await readFile(await d.path(), 'utf8')
-  return { name: d.suggestedFilename(), lines: text.trim().split(/\r?\n/) }
+  // Exports start with a UTF-8 BOM so Excel reads non-ASCII names correctly.
+  expect(text.startsWith('\uFEFF'), 'UTF-8 BOM').toBe(true)
+  return { name: d.suggestedFilename(), lines: text.slice(1).trim().split(/\r?\n/) }
 }
+
+/** The import outcome line in the Data panel (results are shown there, not as toasts). */
+const importResult = (page: Page) => page.getByRole('status').filter({ hasText: /imported|Import failed/ })
 
 test('save company profile and accent colour', async ({ page, request }) => {
   const co = await createCompany(request)
@@ -27,12 +32,18 @@ test('save company profile and accent colour', async ({ page, request }) => {
   await page.goto('/settings')
 
   const save = page.getByRole('button', { name: 'Save changes' })
+  const primary = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--color-primary').toUpperCase())
+  const defaultPrimary = await primary()
   await expect(save).toBeDisabled()
   await expect(page.getByRole('textbox', { name: 'Handle (cannot be changed)' })).toHaveValue(`@${co.slug}`)
 
   await page.getByRole('textbox', { name: 'Company name' }).fill('Renamed Distributors')
   await page.getByRole('textbox', { name: 'City' }).fill('Faisalabad')
   await page.getByRole('button', { name: '#1D4ED8' }).click()
+  // The theme applies a readable variant of the accent (lighter in dark mode), so compare with
+  // what was applied on pick rather than the raw hex.
+  const picked = await primary()
+  expect(picked).not.toBe(defaultPrimary)
   await save.click()
   await expectToast(page, 'Settings saved')
   await expect(page.locator('aside').getByText('Renamed Distributors')).toBeVisible()
@@ -41,8 +52,9 @@ test('save company profile and accent colour', async ({ page, request }) => {
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Company name' })).toHaveValue('Renamed Distributors')
   await expect(page.getByRole('textbox', { name: 'City' })).toHaveValue('Faisalabad')
-  const primary = await page.evaluate(() => document.documentElement.style.getPropertyValue('--color-primary'))
-  expect(primary.toUpperCase()).toBe('#1D4ED8')
+  await expect.poll(primary).toBe(picked)
+  const saved = await request.get('/api/settings', { headers: { Authorization: `Bearer ${co.token}` } })
+  expect((await saved.json()).themeColor.toUpperCase()).toBe('#1D4ED8')
 })
 
 test('import sales and customers from CSV, then export both', async ({ page, request }) => {
@@ -52,19 +64,20 @@ test('import sales and customers from CSV, then export both', async ({ page, req
   await page.goto('/settings')
 
   await importFile(page, 'Import CSV', 'sales-import.csv')
-  await expectToast(page, 'Imported 3 sales, skipped 1')
-  await expectToast(page, '1 row(s) had issues')
+  await expect(importResult(page)).toHaveText('3 sales imported, 1 skipped.')
+  await page.getByText('1 row had issues — show').click()
+  await expect(page.getByText("Row 5: invalid amount 'abc'.")).toBeVisible()
 
   await importFile(page, 'Import customers', 'customers-import.csv')
-  await expectToast(page, 'Imported 2 customers, skipped 1 (blank or already existing)')
+  await expect(importResult(page)).toHaveText('2 customers imported, 1 skipped.')
 
   const sales = await exportFile(page, 'Export sales')
   expect(sales.name).toBe('sales.csv')
   expect(sales.lines[0]).toBe('Date,Invoice #,Customer Name,Tax ID,Amount,Amount Paid,Outstanding,Payment Status,Payment Method,Notes')
   expect(sales.lines.slice(1)).toEqual([
-    '2025-06-15,INV-2025-0001,Imported Alpha,111-A,1500,1500,0,Paid,Cash,first',
-    '2025-06-16,INV-2025-0002,Imported Beta,,2500,0,2500,Unpaid,,',
-    '2025-06-17,INV-2025-0003,Imported Alpha,111-A,700,700,0,Paid,Bank,',
+    '2025-06-15,INV-2025-0001,Imported Alpha,111-A,1500.00,1500.00,0.00,Paid,Cash,first',
+    '2025-06-16,INV-2025-0002,Imported Beta,,2500.00,0.00,2500.00,Unpaid,,',
+    '2025-06-17,INV-2025-0003,Imported Alpha,111-A,700.00,700.00,0.00,Paid,Bank,',
   ])
 
   const customers = await exportFile(page, 'Export customers')
@@ -73,7 +86,7 @@ test('import sales and customers from CSV, then export both', async ({ page, req
   expect(customers.lines.slice(1).map((l) => l.split(',')[0])).toEqual([
     'Already Here', 'Csv Customer One', 'Csv Customer Two', 'Imported Alpha', 'Imported Beta',
   ])
-  expect(customers.lines).toContain('Imported Alpha,111-A,,,,,2200')
+  expect(customers.lines).toContain('Imported Alpha,111-A,,,,,2200.00')
 
   // Imported customers are usable in the app straight away.
   await page.locator('aside').getByRole('link', { name: 'Customers' }).click()
@@ -89,5 +102,5 @@ test('sales import works when two customers share a name', async ({ page, reques
   await signInCompany(page, co.token)
   await page.goto('/settings')
   await importFile(page, 'Import CSV', 'sales-import-twins.csv')
-  await expectToast(page, 'Imported 1 sale')
+  await expect(importResult(page)).toHaveText('1 sale imported.')
 })

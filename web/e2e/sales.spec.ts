@@ -77,7 +77,7 @@ test('paid, unpaid and partial sales get sequential invoices and flow into every
   await sidebar(page).getByRole('link', { name: 'Customers' }).click()
   await page.getByRole('button', { name: /Ahmed Traders/ }).click()
   await expect(tile(page, `${year} total`)).toContainText('Rs 14,000')
-  await expect(tile(page, 'Sales')).toContainText('2')
+  await expect(tile(page, `${year} sales`)).toContainText('2')
 })
 
 test('edit a sale, open its invoice, delete another', async ({ page, request }) => {
@@ -112,7 +112,8 @@ test('edit a sale, open its invoice, delete another', async ({ page, request }) 
   }
   await expect(page.getByRole('button', { name: /Print/ })).toBeVisible()
   await page.getByRole('button', { name: 'Back' }).click()
-  await expect(page).toHaveURL('/sales')
+  // Filters live in the URL now (e.g. /sales?year=2026&month=12).
+  await expect(page).toHaveURL(/\/sales(\?|$)/)
 
   // Delete.
   await saleRow(page, inv(2)).click()
@@ -136,7 +137,8 @@ test.describe('default sale date', () => {
     await signInCompany(page, co.token)
     await page.goto('/')
     await expect(page.getByText('As of 19 Dec 2026')).toBeVisible()
-    await page.getByRole('button', { name: 'New sale' }).click()
+    // A company without sales shows a second New sale button in its getting-started panel.
+    await page.getByRole('button', { name: 'New sale' }).first().click()
     await expect(page.getByRole('dialog', { name: 'Record a sale' }).getByLabel('Date')).toHaveText('19 Dec 2026')
   })
 })

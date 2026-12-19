@@ -165,7 +165,7 @@ test('reset password: the company signs in with the new one in a fresh browser',
   await expect(company.getByText(`@${co.slug}`)).toBeVisible()
 })
 
-test('suspend blocks sign-in and open sessions; unsuspend restores access', async ({ page, request, freshPage, guard }) => {
+test('suspend ends open sessions and blocks sign-in; unsuspend restores sign-in', async ({ page, request, freshPage, guard }) => {
   const co = await createCompany(request)
   const company = await freshPage()
   await signInCompany(company, co.token)
@@ -179,13 +179,12 @@ test('suspend blocks sign-in and open sessions; unsuspend restores access', asyn
   await expect(page.locator('header').getByText('Suspended')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeDisabled()
 
-  // The open session: the next request is refused with the suspension message...
+  // The open session ends on its next request: back to sign-in, with the reason shown there...
   guard.allow(403, /^\/api\//)
   await company.locator('aside').getByRole('link', { name: 'Sales' }).click()
-  await expectToast(company, 'This account is suspended. Contact support.')
-  // ...and a reload drops it back to the sign-in page, where signing in is refused too.
-  await company.reload()
   await expect(company).toHaveURL('/login')
+  await expectToast(company, 'This account is suspended. Contact support.')
+  // ...and signing in again is refused while suspended.
   await companyLogin(company, co.slug, co.password)
   await expectToast(company, 'This account is suspended. Contact support.')
   await expect(company).toHaveURL('/login')
@@ -195,10 +194,12 @@ test('suspend blocks sign-in and open sessions; unsuspend restores access', asyn
   await expectToast(page, `${co.name} is active again`)
   await expect(page.locator('header').getByText('Active')).toBeVisible()
 
-  // The refused session kept its token, so it simply works again...
+  // The ended session does not come back by itself...
   await company.goto('/sales')
-  await expect(company.getByRole('heading', { name: 'Sales', level: 1 })).toBeVisible()
-  // ...and a new sign-in succeeds.
+  await expect(company).toHaveURL('/login')
+  // ...but signing in works again, in that tab and in a new browser.
+  await companyLogin(company, co.slug, co.password)
+  await expect(company).toHaveURL('/')
   const again = await freshPage()
   await companyLogin(again, co.slug, co.password)
   await expect(again).toHaveURL('/')
@@ -212,17 +213,18 @@ test('open as company: banner, company data, return to admin', async ({ page, re
 
   await page.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page).toHaveURL('/')
-  const banner = page.getByRole('status').filter({ hasText: 'Viewing as' })
-  await expect(banner).toContainText(`Viewing as ${co.name} (admin)`)
+  // Compact banner: "Admin view · <company>" with a Return button (fits a phone).
+  const banner = page.getByRole('status').filter({ hasText: 'Admin view' })
+  await expect(banner).toContainText(co.name)
   await expect(tile(page, 'This month')).toContainText('Rs 6,500')
   await page.locator('aside').getByRole('link', { name: 'Customers' }).click()
   await expect(page.getByRole('heading', { level: 2 }).first()).toHaveText('Impersonated Customer')
   await expect(banner).toBeVisible()
 
-  await banner.getByRole('button', { name: 'Return to admin' }).click()
+  await banner.getByRole('button', { name: 'Return to admin panel' }).click()
   await expect(page).toHaveURL(`/admin/companies/${co.id}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(co.name)
-  await expect(page.getByRole('status').filter({ hasText: 'Viewing as' })).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Admin view' })).toHaveCount(0)
 })
 
 test('copy customers from another company; sales stay behind', async ({ page, request }) => {

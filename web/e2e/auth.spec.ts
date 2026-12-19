@@ -1,5 +1,5 @@
 import { createCompany, uid } from './support/api'
-import { expect, expectToast, test } from './support/fixtures'
+import { clickUntil, expect, expectToast, test } from './support/fixtures'
 
 const year = new Date().getFullYear()
 
@@ -8,14 +8,12 @@ async function onboard(page: import('@playwright/test').Page, name: string, slug
   await page.getByLabel('Company name').fill(name)
   const handle = page.getByLabel('Company handle (used to sign in)')
   await handle.fill(slug)
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByText('Step 2 of 3')).toBeVisible()
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByText('Step 3 of 3')).toBeVisible()
+  const cont = page.getByRole('button', { name: 'Continue' })
+  await clickUntil(cont, () => expect(page.getByText('Step 2 of 3')).toBeVisible({ timeout: 1_000 }))
+  await clickUntil(cont, () => expect(page.getByText('Step 3 of 3')).toBeVisible({ timeout: 1_000 }))
   await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password)
   await page.getByLabel('Confirm password').fill(password)
-  await page.getByRole('button', { name: 'Create workspace' }).click()
-  await expect(page).toHaveURL('/')
+  await clickUntil(page.getByRole('button', { name: 'Create workspace' }), () => expect(page).toHaveURL('/', { timeout: 2_000 }))
   await expect(page.getByRole('heading', { name: `Sales overview, ${year}` })).toBeVisible()
 }
 
@@ -53,12 +51,14 @@ test('a taken handle is rejected during onboarding', async ({ page, request, gua
   await page.goto('/onboarding')
   await page.getByLabel('Company name').fill('Someone Else')
   await page.getByLabel('Company handle (used to sign in)').fill(existing.slug)
-  await page.getByRole('button', { name: 'Continue' }).click()
+  await clickUntil(page.getByRole('button', { name: 'Continue' }), () => expect(page.getByText('Step 2 of 3')).toBeVisible({ timeout: 1_000 }))
   await page.getByRole('button', { name: 'Skip — use defaults' }).click()
   await page.getByRole('textbox', { name: 'Password', exact: true }).fill('another-pass-1')
   await page.getByLabel('Confirm password').fill('another-pass-1')
-  await page.getByRole('button', { name: 'Create workspace' }).click()
-  await expectToast(page, 'That company handle is already taken.')
+  // The server's 409 now lands on the handle field, back on the step that owns it (not a toast).
+  const taken = page.getByText('That handle is already taken. Choose another.')
+  await clickUntil(page.getByRole('button', { name: 'Create workspace' }), () => expect(taken).toBeVisible({ timeout: 2_000 }))
+  await expect(page.getByText('Step 1 of 3')).toBeVisible()
   await expect(page).toHaveURL('/onboarding')
 })
 

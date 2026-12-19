@@ -62,7 +62,7 @@ test('customer detail shows its sales for the year', async ({ page, request }) =
   await page.goto(`/customers/${c.id}`)
   await expect(detailHeading(page)).toHaveText('Detail Traders')
   await expect(tile(page, `${year} total`)).toContainText('Rs 5,000')
-  await expect(tile(page, 'Sales')).toContainText('1')
+  await expect(tile(page, `${year} sales`)).toContainText('1')
   const row = page.getByRole('row').filter({ hasText: sale.invoiceNumber })
   await expect(row).toContainText('Rs 5,000')
   await expect(row).toContainText('Partial')
@@ -90,7 +90,7 @@ test('deleting the only matching customer clears the detail panel', async ({ pag
   }
 })
 
-test('deleting a customer from a longer list moves the panel to another customer', async ({ page, request }) => {
+test('deleting a customer from a longer list moves the panel to its neighbour', async ({ page, request }) => {
   const co = await createCompany(request)
   for (const n of ['Alpha Foods', 'Beta Mart', 'Gamma Co']) await addCustomer(request, co.token, n)
   await signInCompany(page, co.token)
@@ -102,7 +102,8 @@ test('deleting a customer from a longer list moves the panel to another customer
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await expectToast(page, 'Customer deleted')
 
-  await expect(detailHeading(page)).toHaveText('Alpha Foods')
+  // The next customer in the list takes its place (the previous one when it was last).
+  await expect(detailHeading(page)).toHaveText('Gamma Co')
   await expect(listPanel(page).getByRole('button', { name: /Beta Mart/ })).toHaveCount(0)
   await expect(page.getByText('2 on file')).toBeVisible()
 })

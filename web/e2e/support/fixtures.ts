@@ -110,3 +110,14 @@ export function escapeRegExp(s: string) {
 export function tile(scope: Page | Locator, label: string) {
   return scope.locator('.panel').filter({ has: scope.locator(`xpath=./span[normalize-space()="${label}"]`) })
 }
+
+/**
+ * Click until `done` holds. Onboarding ignores a submit that lands within 400 ms of a step change
+ * (a double-click guard), which a test can hit; this retries on the real outcome, not a timer.
+ */
+export async function clickUntil(button: Locator, done: () => Promise<void>) {
+  await expect(async () => {
+    if (await button.isVisible()) await button.click({ timeout: 1_000 })
+    await done()
+  }).toPass({ timeout: 15_000 })
+}

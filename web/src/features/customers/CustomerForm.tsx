@@ -10,12 +10,13 @@ import { notify } from '../../lib/toast'
 import type { Customer } from '../../lib/types'
 
 const schema = z.object({
-  name: z.string().min(1, 'Name is required').max(300),
-  taxId: z.string().optional(),
-  otherIds: z.string().optional(),
-  phone: z.string().optional(),
-  address: z.string().optional(),
-  city: z.string().optional(),
+  // Trimmed, so a name of only spaces is caught here rather than by the server.
+  name: z.string().trim().min(1, 'Name is required').max(300, 'Keep the name under 300 characters'),
+  taxId: z.string().trim().optional(),
+  otherIds: z.string().trim().optional(),
+  phone: z.string().trim().optional(),
+  address: z.string().trim().optional(),
+  city: z.string().trim().optional(),
 })
 type Form = z.infer<typeof schema>
 

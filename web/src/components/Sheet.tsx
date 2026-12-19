@@ -5,7 +5,8 @@ import { X } from 'lucide-react'
 /**
  * Right-side slide-in drawer for creating/editing records.
  * Full width on mobile, a fixed panel on desktop. Backdrop dims the whole
- * viewport (portaled to <body>). Animates on both open and close.
+ * viewport (portaled to <body>) and locks the page behind it from scrolling.
+ * Animates on both open and close.
  */
 export function Sheet({
   open,
@@ -34,7 +35,11 @@ export function Sheet({
 
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose()
+    // A popup inside the drawer (calendar, dropdown, picker) handles its own
+    // Escape and marks the event handled — then only that popup closes.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) requestClose()
+    }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open, requestClose])
@@ -44,9 +49,9 @@ export function Sheet({
   if (!open) return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[100]">
+    <div className="fixed inset-0 z-[100]" data-scroll-lock="">
       <button
-        className={`absolute inset-0 bg-[rgba(22,32,27,0.38)] cursor-default ${closing ? 'fade-out' : 'fade-in'}`}
+        className={`sheet-scrim absolute inset-0 cursor-default ${closing ? 'fade-out' : 'fade-in'}`}
         onClick={requestClose}
         aria-label="Close"
       />

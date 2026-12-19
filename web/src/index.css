@@ -1,6 +1,9 @@
 @import "tailwindcss";
+/* Built-in themes off: the stock "light" theme's selector is more specific than a
+   custom default theme's, so keeping it silently replaced the warm-paper palette
+   (and its readable status colors) below. Only the two custom themes ship. */
 @plugin "daisyui" {
-  themes: light --default, dark --prefersdark;
+  themes: false;
 }
 
 /* Warm-paper light theme (editorial, numbers-first). Overrides DaisyUI's stock light. */
@@ -110,19 +113,64 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
 }
 
+/* Calendar (react-day-picker): the selected date is the strongest state (filled
+   accent); today is only marked (accent text + hairline ring). */
+.react-day-picker .rdp-today:not(.rdp-selected):not(.rdp-outside) .rdp-day_button {
+  background: transparent;
+  color: var(--color-primary);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 55%, transparent);
+}
+.react-day-picker .rdp-selected .rdp-day_button,
+.react-day-picker .rdp-selected .rdp-day_button:hover {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+  font-weight: 700;
+}
+
 /* DaisyUI paints the root element with --root-bg (base-100 by default). The page
  * canvas must match the body, or content taller than the viewport scrolls onto a
  * second, differently colored band. */
 :root {
   --root-bg: var(--color-base-200);
+  /* Dim layer behind drawers (also tints the scrollbar gutter while one is open). */
+  --scrim-color: rgb(22 32 27);
+  --scrim-amount: 38%;
+  /* Unselected month bars: share of the accent mixed into the card surface. */
+  --chart-bar-mix: 32%;
+}
+[data-theme="dark"] {
+  --scrim-color: rgb(0 0 0);
+  --scrim-amount: 62%;
+  --chart-bar-mix: 60%;
 }
 html,
-body,
-#root {
+body {
   min-height: 100%;
 }
 html {
   height: 100%;
+}
+/* #root fills the viewport so full-height pages (login brand panel, centred cards)
+   can use h-full/min-h-full. One flexible row: the app's top-level element
+   stretches to it; zero-height siblings (toaster, cold-start bar) take auto rows.
+   minmax(0, 1fr) keeps wide content from widening the page. */
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+/* A drawer (Sheet) is open: lock background scroll. The gutter stays reserved
+   (no layout shift) and is tinted to match the scrim, so the dim reaches the
+   right edge. */
+html:has([data-scroll-lock]) {
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--scrim-color) var(--scrim-amount), var(--root-bg));
+}
+.sheet-scrim {
+  background-color: color-mix(in srgb, var(--scrim-color) var(--scrim-amount), transparent);
 }
 body {
   margin: 0;
@@ -228,8 +276,11 @@ summary {
     transform: translateY(0);
   }
 }
+/* Entrance animations fill `backwards` only: once finished they leave no transform
+   behind, because a lingering transform makes the element the containing block of
+   any position: fixed descendant (dialogs ended up off-screen). */
 .animate-page {
-  animation: page-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: page-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes rise-in {
@@ -243,7 +294,7 @@ summary {
   }
 }
 .stagger > * {
-  animation: rise-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rise-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .stagger > *:nth-child(1) { animation-delay: 0.02s; }
 .stagger > *:nth-child(2) { animation-delay: 0.06s; }
@@ -263,7 +314,7 @@ summary {
   }
 }
 .modal-pop {
-  animation: modal-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modal-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 @keyframes fade-in {
   from { opacity: 0; }
@@ -285,7 +336,7 @@ summary {
   }
 }
 .drawer-in {
-  animation: drawer-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: drawer-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 @keyframes drawer-out {
   from {
@@ -336,6 +387,16 @@ summary {
   outline: none !important;
   border-color: var(--color-primary) !important;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 22%, transparent) !important;
+}
+/* An invalid field keeps its error color while focused. */
+.input.input-error:focus,
+.input.input-error:focus-within,
+.select.select-error:focus,
+.select.select-error:focus-visible,
+.textarea.textarea-error:focus,
+.textarea.textarea-error:focus-visible {
+  border-color: var(--color-error) !important;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-error) 22%, transparent) !important;
 }
 /* the inner <input> of a .input container (e.g. search) shouldn't draw its own ring */
 .input :focus,

@@ -1,5 +1,5 @@
 import { AlertTriangle } from 'lucide-react'
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button } from './ui'
 
 interface ConfirmOptions {
@@ -25,17 +25,39 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const close = (result: boolean) => {
+  const close = useCallback((result: boolean) => {
     resolver.current(result)
     setOpts(null)
-  }
+  }, [])
+
+  const titleId = useId()
+  const messageId = useId()
+
+  // Escape cancels. Capture phase + preventDefault so a Sheet underneath the
+  // dialog does not also close.
+  useEffect(() => {
+    if (!opts) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      close(false)
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [opts, close])
 
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
       {opts && (
         <div className="modal modal-open modal-bottom sm:modal-middle">
-          <div className="modal-box modal-pop sm:max-w-sm">
+          <div
+            className="modal-box modal-pop sm:max-w-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={opts.message ? messageId : undefined}
+          >
             <div className="flex gap-3">
               {opts.danger && (
                 <span className="grid place-items-center w-10 h-10 rounded-full shrink-0"
@@ -44,20 +66,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 </span>
               )}
               <div className="min-w-0">
-                <h3 className="headline">{opts.title}</h3>
-                {opts.message && <p className="subhead text-secondary mt-1">{opts.message}</p>}
+                <h3 id={titleId} className="headline">{opts.title}</h3>
+                {opts.message && <p id={messageId} className="subhead text-secondary mt-1">{opts.message}</p>}
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-6">
-              <Button variant="ghost" onClick={() => close(false)}>
+              {/* Focus starts on the safe choice for destructive actions. */}
+              <Button variant="ghost" onClick={() => close(false)} autoFocus={!!opts.danger}>
                 {opts.cancelLabel ?? 'Cancel'}
               </Button>
-              <Button variant={opts.danger ? 'danger' : 'primary'} onClick={() => close(true)}>
+              <Button variant={opts.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus={!opts.danger}>
                 {opts.confirmLabel ?? 'Confirm'}
               </Button>
             </div>
           </div>
-          <button className="modal-backdrop" onClick={() => close(false)} aria-label="Cancel">close</button>
+          <button className="modal-backdrop" onClick={() => close(false)} aria-label="Cancel" tabIndex={-1}>close</button>
         </div>
       )}
     </ConfirmContext.Provider>

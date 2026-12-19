@@ -63,6 +63,9 @@ function invalidateSales(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['summary'] })
   qc.invalidateQueries({ queryKey: ['receivables'] })
   qc.invalidateQueries({ queryKey: ['customers'] })
+  // A customer's detail tiles and monthly chart are built from its sales too.
+  qc.invalidateQueries({ queryKey: ['customer'] })
+  qc.invalidateQueries({ queryKey: ['customer-summary'] })
 }
 
 export function useSaveSale() {
@@ -143,7 +146,9 @@ export function useDeleteCustomer() {
       // Drop the deleted customer's cached detail so no view can keep showing it.
       qc.removeQueries({ queryKey: ['customer', id] })
       qc.removeQueries({ queryKey: ['customer-summary', id] })
-      qc.invalidateQueries({ queryKey: ['customers'] })
+      // Returned so mutateAsync waits for the refetched list: clearing the selection while the
+      // old list is still shown would auto-select the deleted customer again (and 404).
+      return qc.invalidateQueries({ queryKey: ['customers'] })
     },
   })
 }

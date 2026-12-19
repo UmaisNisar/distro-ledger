@@ -1,4 +1,4 @@
-import { Button, EmptyState } from '../../components/ui'
+import { Button, EmptyState, StatTile } from '../../components/ui'
 import { apiErrorMessage } from '../../lib/api'
 
 export function StatusPill({ suspended }: { suspended: boolean }) {
@@ -51,6 +51,20 @@ export function Pager({
         <button className="btn btn-sm join-item" disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
           Next
         </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Loading placeholder for a StatTile. An invisible tile with the same label/value/hint lines sets
+ * the size, so the placeholder is exactly as tall as the real tile at every width (no jump).
+ */
+export function SkeletonTile({ size }: { size?: 'sm' | 'md' }) {
+  return (
+    <div className="skeleton rounded-[0.75rem]" aria-hidden="true">
+      <div className="invisible">
+        <StatTile size={size} label={'\u00a0'} value={'\u00a0'} hint={'\u00a0'} />
       </div>
     </div>
   )

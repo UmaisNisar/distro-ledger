@@ -4,7 +4,7 @@ import { Page } from '../../components/Page'
 import { EmptyState, LinkAction, StatTile } from '../../components/ui'
 import { useAdminStats, useCompanies } from '../../lib/adminQueries'
 import { compactAmount, inCurrency, moneyCompact, num } from '../../lib/format'
-import { LoadError, StatusPill } from './parts'
+import { LoadError, SkeletonTile, StatusPill } from './parts'
 
 const TOP = 6
 
@@ -31,7 +31,7 @@ export function AdminDashboard() {
             <LoadError error={stats.error} what="platform totals" onRetry={() => stats.refetch()} />
           </div>
         ) : !s ? (
-          Array.from({ length: 8 }).map((_, i) => <div key={i} className="panel h-[104px] skeleton" />)
+          Array.from({ length: 8 }).map((_, i) => <SkeletonTile key={i} />)
         ) : (
           <>
             <StatTile label="Companies" value={num(s.companies)} hint={`${num(s.activeCompanies)} active`} invert onClick={() => navigate('/admin/companies')} tip="Company accounts on the platform" />

@@ -13,7 +13,8 @@ import type { CompanyCredentials, CompanyDetail } from '../../lib/types'
 import { CopyCustomersSheet, ResetPasswordSheet, TypeToConfirmDialog } from './CompanyActionSheets'
 import { CompanyEditSheet } from './CompanyEditSheet'
 import { CredentialsModal } from './CredentialsModal'
-import { LoadError, StatusPill } from './parts'
+import { DENSE_TABLE, compactDate } from './adminFormat'
+import { LoadError, SkeletonTile, StatusPill } from './parts'
 
 type Panel = 'edit' | 'reset' | 'copy' | 'delete' | null
 
@@ -132,7 +133,9 @@ function CompanyView({ company: c }: { company: CompanyDetail }) {
         </div>
       </header>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 stagger">
+      {/* Six across only where a tile is wide enough for a compact amount ("Rs 12.53 Lac"); below
+          that, three across, so values never truncate. */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3 stagger">
         <StatTile size="sm" label="Sales total" value={m(c.salesTotal)} tip={mFull(c.salesTotal)} invert />
         <StatTile size="sm" label="Outstanding" value={m(c.outstanding)} tip={mFull(c.outstanding)} />
         <StatTile size="sm" label="Sales" value={num(c.sales)} hint="invoices" />
@@ -164,7 +167,7 @@ function CompanyView({ company: c }: { company: CompanyDetail }) {
               <EmptyState title="No sales yet" subtitle="This company has not recorded a sale." />
             ) : (
               <>
-                <ul className="md:hidden">
+                <ul className="md:hidden lg:block xl:hidden">
                   {c.recentSales.map((s, i) => (
                     <li key={`${s.invoiceNumber}-${i}`} className="flex items-center gap-3 px-4 py-3.5 border-t border-base-200">
                       <span className="flex-1 min-w-0 flex flex-col gap-0.5">
@@ -180,8 +183,11 @@ function CompanyView({ company: c }: { company: CompanyDetail }) {
                     </li>
                   ))}
                 </ul>
-                <div className="hidden md:block">
-                  <table className="table">
+                {/* The table needs about 520px; the panel is narrower than that between lg and xl
+                    (two-thirds of the content beside the sidebar), so the card list shows there.
+                    Customer takes the leftover width and truncates. */}
+                <div className="hidden md:block lg:hidden xl:block overflow-x-auto">
+                  <table className={DENSE_TABLE}>
                     <thead>
                       <tr>
                         <th>Date</th>
@@ -194,8 +200,10 @@ function CompanyView({ company: c }: { company: CompanyDetail }) {
                     <tbody>
                       {c.recentSales.map((s, i) => (
                         <tr key={`${s.invoiceNumber}-${i}`}>
-                          <td className="text-secondary whitespace-nowrap tabular">{shortDate(s.date)}</td>
-                          <td className="font-medium max-w-[240px] truncate" title={s.customerName}>{s.customerName}</td>
+                          <td className="text-secondary whitespace-nowrap tabular" title={shortDate(s.date)}>{compactDate(s.date)}</td>
+                          <td className="w-full max-w-0">
+                            <div className="font-medium truncate" title={s.customerName}>{s.customerName}</div>
+                          </td>
                           <td className="tabular text-secondary whitespace-nowrap">{s.invoiceNumber}</td>
                           <td className="text-right tabular font-semibold whitespace-nowrap" title={mFull(s.amount)}>{m(s.amount)}</td>
                           <td><PaymentBadge status={s.paymentStatus} /></td>
@@ -258,7 +266,7 @@ function CompanyView({ company: c }: { company: CompanyDetail }) {
               <Field label="Currency"><span className="mono">{c.currencyCode}</span> · {c.currencySymbol}</Field>
               <Field label="Tax ID label">{c.taxIdLabel}</Field>
               <Field label="Invoice prefix"><span className="mono">{c.invoicePrefix}</span></Field>
-              <Field label="Address">{c.address || '—'}</Field>
+              <Field label="Address"><span className="whitespace-pre-line">{c.address || '—'}</span></Field>
               <Field label="Phone"><span className="tabular">{c.phone || '—'}</span></Field>
               <Field label="City">{c.city || '—'}</Field>
               <Field label="Created"><span className="tabular">{shortDate(c.createdAt)}</span></Field>
@@ -315,8 +323,8 @@ function DetailSkeleton() {
         <div className="skeleton h-9 w-64" />
         <div className="skeleton h-4 w-40" />
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-        {Array.from({ length: 6 }).map((_, i) => <div key={i} className="panel h-[92px] skeleton" />)}
+      <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3">
+        {Array.from({ length: 6 }).map((_, i) => <SkeletonTile key={i} size="sm" />)}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 panel h-[320px] skeleton" />

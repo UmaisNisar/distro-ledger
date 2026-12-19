@@ -16,33 +16,81 @@ import { Page } from '../../components/Page'
 import { Segmented, ThemedSelect } from '../../components/fields'
 import { Button, EmptyState, PaymentBadge, SkeletonRows } from '../../components/ui'
 import { SaleRowCard } from '../../components/rows'
-import { money, moneyCompact, MONTHS, shortDate } from '../../lib/format'
-import { useCustomers, useSales } from '../../lib/queries'
+import { apiStatus } from '../../lib/api'
+import { calendarDate, money, moneyCompact, MONTHS, shortDate } from '../../lib/format'
+import { useCustomers, useSale, useSales } from '../../lib/queries'
+import { notify } from '../../lib/toast'
 import type { Sale } from '../../lib/types'
 import { SaleForm } from './SaleForm'
 
 type SalesNav = { openNew?: boolean; editSaleId?: string; month?: number; year?: number; newForCustomerId?: string }
 
+const STATUSES = ['Unpaid', 'Partial', 'Paid']
+
+/** Filters live in the URL (?year=&month=&status=&q=) so Back from an invoice restores them. */
+function readFilters(search: string, now: Date) {
+  const p = new URLSearchParams(search)
+  const y = Number(p.get('year'))
+  const m = Number(p.get('month'))
+  const st = p.get('status') ?? ''
+  return {
+    year: Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : now.getFullYear(),
+    month: p.has('month') && Number.isInteger(m) && m >= 0 && m <= 12 ? m : now.getMonth() + 1, // 0 = all months
+    status: STATUSES.includes(st) ? st : '',
+    q: p.get('q') ?? '',
+  }
+}
+
+function filtersSearch(f: { year: number; month: number; status: string; q: string }): string {
+  const p = new URLSearchParams({ year: String(f.year), month: String(f.month) })
+  if (f.status) p.set('status', f.status)
+  if (f.q) p.set('q', f.q)
+  return `?${p}`
+}
+
 const col = createColumnHelper<Sale>()
+
+/** Per-column <td> classes. The customer cell takes whatever width is left and truncates
+ * (max-w-0 + w-full); every other cell keeps its content on one line. */
+const CELL_CLASS: Record<string, string> = { customerName: 'max-w-0 w-full' }
 
 export function SalesPage() {
   const { company } = useAuth()
   const symbol = company?.currencySymbol ?? 'Rs'
   const now = new Date()
 
-  const [year, setYear] = useState(now.getFullYear())
-  const [month, setMonth] = useState(now.getMonth() + 1) // default to current month
-  const [status, setStatus] = useState('')
-  const [globalFilter, setGlobalFilter] = useState('')
-  const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: false }])
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // Local state is the source of truth (typing into a URL-driven input can drop keystrokes);
+  // it starts from the URL and is mirrored back into it below.
+  const [initial] = useState(() => readFilters(location.search, new Date()))
+  const [year, setYear] = useState(initial.year)
+  const [month, setMonth] = useState(initial.month)
+  const [status, setStatus] = useState(initial.status)
+  const [globalFilter, setGlobalFilter] = useState(initial.q)
+  // Newest first, so today's sales are on the first page.
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: true }])
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Sale | undefined>()
   const [pendingEditId, setPendingEditId] = useState<string | null>(null)
   const [presetCustomerId, setPresetCustomerId] = useState<string | undefined>()
 
-  const location = useLocation()
-  const navigate = useNavigate()
+  // Arriving from another page: start at the top, not at that page's scroll position.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [])
+
+  // Mirror the filters into the URL without adding history entries. Also restores them if the
+  // URL loses its query (e.g. the Sales nav link is clicked while already here), and drops the
+  // one-shot navigation state once it has been read below.
+  useEffect(() => {
+    const search = filtersSearch({ year, month, status, q: globalFilter })
+    if (search !== location.search || location.state != null) {
+      navigate({ pathname: location.pathname, search }, { replace: true, state: null })
+    }
+  }, [year, month, status, globalFilter, location.search, location.state, location.pathname, navigate])
 
   const customers = useCustomers()
   const { data, isLoading } = useSales({
@@ -63,19 +111,24 @@ export function SalesPage() {
       col.accessor('date', {
         header: 'Date',
         cell: (c) => <span className="whitespace-nowrap">{shortDate(c.getValue())}</span>,
+        // Same-day sales keep invoice order (ascending or descending with the date).
+        sortingFn: (a, b) =>
+          a.original.date.localeCompare(b.original.date) ||
+          a.original.invoiceNumber.localeCompare(b.original.invoiceNumber, undefined, { numeric: true }),
       }),
       col.accessor('customerName', {
         header: 'Customer',
-        cell: (c) => <span className="whitespace-nowrap" title={c.getValue()}>{c.getValue()}</span>,
+        // Truncates: its <td> takes the leftover width (see CELL_CLASS) so every column fits.
+        cell: (c) => <span className="block truncate" title={c.getValue()}>{c.getValue()}</span>,
       }),
       col.accessor('amount', {
         header: 'Amount',
-        cell: (c) => <span className="tabular" title={money(c.getValue(), symbol)}>{moneyCompact(c.getValue(), symbol)}</span>,
+        cell: (c) => <span className="tabular whitespace-nowrap" title={money(c.getValue(), symbol)}>{moneyCompact(c.getValue(), symbol)}</span>,
       }),
       col.accessor('outstanding', {
         header: 'Outstanding',
         cell: (c) => (
-          <span className="tabular" title={money(c.getValue(), symbol)} style={{ color: c.getValue() > 0 ? 'var(--color-warning)' : undefined }}>
+          <span className="tabular whitespace-nowrap" title={money(c.getValue(), symbol)} style={{ color: c.getValue() > 0 ? 'var(--color-warning)' : undefined }}>
             {moneyCompact(c.getValue(), symbol)}
           </span>
         ),
@@ -127,29 +180,48 @@ export function SalesPage() {
     if (st.newForCustomerId) setPresetCustomerId(st.newForCustomerId)
     if (st.openNew || st.newForCustomerId) openNew()
     if (st.editSaleId) setPendingEditId(st.editSaleId)
-    navigate(location.pathname, { replace: true, state: null })
+    // The URL-sync effect above clears the state from the history entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Open a specific sale once its row has loaded.
+  // Open a specific sale by id. It can be from any month (customer page, dashboard), so it is
+  // fetched on its own and the list switches to that sale's month behind the drawer.
+  const pendingSale = useSale(pendingEditId ?? undefined)
   useEffect(() => {
-    if (!pendingEditId || rows.length === 0) return
-    const s = rows.find((r) => r.id === pendingEditId)
-    if (s) {
-      openEdit(s)
+    if (!pendingEditId) return
+    // Use the loaded list row if it is already there (same month), else the fetched sale.
+    const sale = rows.find((r) => r.id === pendingEditId) ?? pendingSale.data
+    if (sale) {
+      const d = calendarDate(sale.date)
+      setYear(d.getFullYear())
+      setMonth(d.getMonth() + 1)
+      openEdit(sale)
+      setPendingEditId(null)
+    } else if (pendingSale.isError) {
+      if (apiStatus(pendingSale.error) === 404) notify.error('That sale no longer exists.')
+      else notify.fromError(pendingSale.error, 'Could not open that sale.')
       setPendingEditId(null)
     }
-  }, [pendingEditId, rows])
+  }, [pendingEditId, rows, pendingSale.data, pendingSale.isError, pendingSale.error])
 
   const years = Array.from({ length: 5 }, (_, i) => now.getFullYear() - i)
+  if (!years.includes(year)) years.push(year) // e.g. an older sale opened from a customer page
   const noCustomers = customers.data && customers.data.length === 0
   const pageIndex = table.getState().pagination.pageIndex
   const pageCount = table.getPageCount()
+  const filteredCount = table.getFilteredRowModel().rows.length
+  const plural = (n: number) => `${n} record${n === 1 ? '' : 's'}`
 
   return (
     <Page
       title="Sales"
-      subtitle={data ? `${rows.length} record${rows.length === 1 ? '' : 's'} in view` : undefined}
+      subtitle={
+        data
+          ? globalFilter.trim() && filteredCount !== rows.length
+            ? `${plural(filteredCount)} of ${rows.length} match`
+            : `${plural(rows.length)} in view`
+          : undefined
+      }
       action={
         <Button onClick={openNew} disabled={noCustomers}>
           <Plus size={18} /> New sale
@@ -187,6 +259,7 @@ export function SalesPage() {
           <Search size={18} className="opacity-60 shrink-0" />
           <input
             className="grow"
+            aria-label="Search sales"
             placeholder="Search invoice or customer…"
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
@@ -232,14 +305,22 @@ export function SalesPage() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          {/* Mobile: card rows (no horizontal scroll) */}
-          <div className="lg:hidden">
+          {filteredCount === 0 ? (
+            <EmptyState
+              title="No matching sales"
+              subtitle="Nothing in this view matches your search."
+              action={<Button variant="secondary" onClick={() => setGlobalFilter('')}>Clear search</Button>}
+            />
+          ) : (
+          <>
+          {/* Below xl: card rows (no horizontal scroll); the 7-column table needs xl width */}
+          <div className="xl:hidden">
             {table.getRowModel().rows.map((r) => (
               <SaleRowCard key={r.id} sale={r.original} symbol={symbol} onClick={() => openEdit(r.original)} />
             ))}
           </div>
           {/* Desktop: full table */}
-          <div className="hidden lg:block overflow-x-auto">
+          <div className="hidden xl:block overflow-x-auto">
             <table className="table">
               <thead>
                 {table.getHeaderGroups().map((hg) => (
@@ -276,7 +357,9 @@ export function SalesPage() {
                     onClick={() => openEdit(r.original)}
                   >
                     {r.getVisibleCells().map((cell) => (
-                      <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                      <td key={cell.id} className={CELL_CLASS[cell.column.id] ?? 'whitespace-nowrap'}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
                     ))}
                   </tr>
                 ))}
@@ -299,6 +382,8 @@ export function SalesPage() {
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       )}

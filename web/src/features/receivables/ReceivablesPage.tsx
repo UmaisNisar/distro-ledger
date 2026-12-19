@@ -103,8 +103,9 @@ export function ReceivablesPage() {
 
 function Cell({ v, symbol, warn, bad }: { v: number; symbol: string; warn?: boolean; bad?: boolean }) {
   return (
-    <td className="text-right tabular" title={v > 0 ? money(v, symbol) : undefined} style={{ color: v <= 0 ? 'var(--color-base-content)' : bad ? 'var(--color-error)' : warn ? 'var(--color-warning)' : undefined, opacity: v <= 0 ? 0.35 : 1 }}>
-      {v > 0 ? moneyCompact(v, symbol) : '—'}
+    // Fade the text, not the cell: opacity on the <td> also fades its row divider.
+    <td className="text-right tabular" title={v > 0 ? money(v, symbol) : undefined} style={{ color: v <= 0 ? 'var(--color-base-content)' : bad ? 'var(--color-error)' : warn ? 'var(--color-warning)' : undefined }}>
+      {v > 0 ? moneyCompact(v, symbol) : <span style={{ opacity: 0.35 }}>—</span>}
     </td>
   )
 }

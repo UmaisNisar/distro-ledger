@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, setToken } from '../lib/api'
+import { api, getToken, setToken } from '../lib/api'
 import type { AuthResponse, Company } from '../lib/types'
 import { applyAccent } from '../theme/theme'
 import { setNumberingSystem } from '../lib/format'
@@ -29,6 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
     async function boot() {
+      // No token: nothing to hydrate, and asking anyway only produces a 401.
+      if (!getToken()) {
+        if (active) setReady(true)
+        return
+      }
       try {
         const { data } = await api.get<Company>('/api/settings')
         if (active) setCompany(data)

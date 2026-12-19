@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getToken, setToken } from '../lib/api'
 import type { AuthResponse, Company } from '../lib/types'
@@ -18,6 +19,10 @@ const AuthContext = createContext<AuthState | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [company, setCompanyState] = useState<Company | null>(null)
   const [ready, setReady] = useState(false)
+  const queryClient = useQueryClient()
+  // Cached queries are keyed by URL, not by company, so a session change must drop them all:
+  // otherwise the next company in the same tab sees the previous company's data.
+  const resetCache = useCallback(() => queryClient.clear(), [queryClient])
 
   const setCompany = useCallback((c: Company) => {
     setCompanyState(c)
@@ -52,25 +57,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const onboard = useCallback(
     async (payload: unknown) => {
       const { data } = await api.post<AuthResponse>('/api/onboarding', payload)
+      resetCache()
       setToken(data.token)
       setCompany(data.company)
     },
-    [setCompany],
+    [setCompany, resetCache],
   )
 
   const login = useCallback(
     async (slug: string, password: string) => {
       const { data } = await api.post<AuthResponse>('/api/auth/login', { slug, password })
+      resetCache()
       setToken(data.token)
       setCompany(data.company)
     },
-    [setCompany],
+    [setCompany, resetCache],
   )
 
   const logout = useCallback(() => {
     setToken(null)
     setCompanyState(null)
-  }, [])
+    resetCache()
+  }, [resetCache])
 
   const value = useMemo<AuthState>(
     () => ({ company, ready, onboard, login, logout, setCompany }),

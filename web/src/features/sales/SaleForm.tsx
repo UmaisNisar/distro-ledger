@@ -17,10 +17,12 @@ const schema = z
   .object({
     date: z.string().min(1, 'Date is required'),
     customerId: z.string().min(1, 'Select a customer'),
-    amount: z.coerce.number().positive('Amount must be greater than 0'),
-    amountPaid: z.coerce.number().min(0, 'Cannot be negative'),
+    // Amounts are whole units everywhere they are shown (see money() in lib/format), so a
+    // decimal would be saved but displayed rounded: reject it here instead.
+    amount: z.coerce.number().positive('Amount must be greater than 0').int('Use a whole amount, no decimals'),
+    amountPaid: z.coerce.number().min(0, 'Cannot be negative').int('Use a whole amount, no decimals'),
     paymentMethod: z.string().optional(),
-    notes: z.string().max(1000).optional(),
+    notes: z.string().max(1000, 'Notes can be at most 1,000 characters').optional(),
   })
   .refine((d) => d.amountPaid <= d.amount, {
     path: ['amountPaid'],
@@ -211,17 +213,20 @@ export function SaleForm({
           })}
         />
       </div>
-      {derivedStatus && (
-        <div className="flex items-center justify-between px-3 py-2.5 -mt-1 mb-1 rounded-lg bg-base-200 text-[0.85rem]">
-          <span className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full" style={{ background: statusColor }} />
-            <span className="font-semibold" style={{ color: statusColor }}>{derivedStatus}</span>
-          </span>
-          <span className="text-secondary">
-            Outstanding <span className="tabular font-semibold text-base-content">{money(outstanding, symbol)}</span>
-          </span>
-        </div>
-      )}
+      {/* Space is always reserved (fixed height) so the fields below never move when the
+          status appears after an amount is typed. */}
+      <div
+        className={`flex items-center justify-between h-10 px-3 -mt-1 mb-1 rounded-lg bg-base-200 text-[0.85rem] ${derivedStatus ? '' : 'invisible'}`}
+        aria-hidden={!derivedStatus}
+      >
+        <span className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full" style={{ background: statusColor }} />
+          <span className="font-semibold" style={{ color: statusColor }}>{derivedStatus ?? 'Unpaid'}</span>
+        </span>
+        <span className="text-secondary truncate">
+          Outstanding <span className="tabular font-semibold text-base-content">{money(outstanding, symbol)}</span>
+        </span>
+      </div>
       <Controller
         name="paymentMethod"
         control={control}

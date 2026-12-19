@@ -27,9 +27,11 @@ public static class ImportExportEndpoints
             var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
             if (tenant is null) return Results.Unauthorized();
 
-            // Existing customers by normalized name for de-dupe.
-            var customers = await db.Customers.ToListAsync(ct);
-            var byName = customers.ToDictionary(c => Norm(c.Name), c => c);
+            // Existing customers by normalized name for de-dupe. Names are not unique, so when two
+            // customers share one, rows go to the oldest (ToDictionary would throw here).
+            var customers = await db.Customers.OrderBy(c => c.CreatedAt).ToListAsync(ct);
+            var byName = new Dictionary<string, Customer>();
+            foreach (var c in customers) byName.TryAdd(Norm(c.Name), c);
 
             int imported = 0, skipped = 0;
             var errors = new List<string>();

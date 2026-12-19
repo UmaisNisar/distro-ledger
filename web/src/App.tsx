@@ -23,7 +23,7 @@ import type { ReactNode } from 'react'
 
 function Splash() {
   return (
-    <div className="min-h-full flex items-center justify-center" style={{ color: 'var(--accent)' }}>
+    <div className="min-h-full flex items-center justify-center" style={{ color: 'var(--color-primary)' }}>
       <Spinner />
     </div>
   )

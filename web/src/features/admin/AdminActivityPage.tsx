@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { SelectField } from '../../components/fields'
 import { Page } from '../../components/Page'
 import { EmptyState } from '../../components/ui'
@@ -23,11 +23,22 @@ export function AdminActivityPage() {
   const items = feed.data?.items ?? []
   const total = feed.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / ACTIVITY_PAGE_SIZE))
-  const company = (e: AuditEntry) => (e.tenantId ? names.get(e.tenantId) ?? '' : '')
+  // A company's own row in "Tenants" carries its id as the record id, not as tenantId.
+  const company = (e: AuditEntry) => {
+    const id = e.tenantId ?? (e.tableName === 'Tenants' ? e.recordId : null)
+    return id ? names.get(id) ?? '' : ''
+  }
+
+  // The pager sits under the list, so after Prev/Next bring the top of the list back into view.
+  const panel = useRef<HTMLDivElement>(null)
+  const goToPage = (p: number) => {
+    setPage(p)
+    if (panel.current && panel.current.getBoundingClientRect().top < 0) panel.current.scrollIntoView({ block: 'start' })
+  }
 
   return (
     <Page eyebrow="Platform" title="Activity" subtitle="Every insert, update and delete recorded by the database">
-      <div className="panel overflow-hidden">
+      <div ref={panel} className="panel overflow-hidden scroll-mt-20">
         <div className="px-4 pt-4 w-full sm:max-w-xs">
           <SelectField
             label="Company"
@@ -107,7 +118,7 @@ export function AdminActivityPage() {
             </>
           )}
         </div>
-        {total > 0 && <Pager page={page} pageCount={pageCount} total={total} noun="events" onPage={setPage} />}
+        {total > 0 && <Pager page={page} pageCount={pageCount} total={total} noun="events" onPage={goToPage} />}
       </div>
     </Page>
   )

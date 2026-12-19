@@ -12,7 +12,13 @@ import { LoadError } from './parts'
 const schema = z
   .object({
     currentPassword: z.string().min(1, 'Enter your current password'),
-    newPassword: z.string().min(10, 'At least 10 characters').max(200, 'At most 200 characters'),
+    // Checked, not trimmed: what is typed here is exactly what signs in later. Spaces-only is
+    // rejected here because the server refuses it with a raw validation message.
+    newPassword: z
+      .string()
+      .min(10, 'At least 10 characters')
+      .max(200, 'At most 200 characters')
+      .refine((v) => v.trim().length >= 10, 'At least 10 characters, not counting spaces at the start or end'),
     confirm: z.string().min(1, 'Repeat the new password'),
   })
   .refine((d) => d.newPassword === d.confirm, { path: ['confirm'], message: 'Passwords do not match' })

@@ -4,10 +4,11 @@ import { useNavigate } from 'react-router-dom'
 import { Page } from '../../components/Page'
 import { Button, EmptyState } from '../../components/ui'
 import { useCompanies } from '../../lib/adminQueries'
-import { inCurrency, money, moneyCompact, num, shortDate } from '../../lib/format'
+import { dateTime, inCurrency, money, moneyCompact, num, shortDate } from '../../lib/format'
 import type { CompanyAdmin, CompanyCredentials } from '../../lib/types'
 import { CreateCompanyForm } from './CreateCompanyForm'
 import { CredentialsModal } from './CredentialsModal'
+import { DENSE_TABLE, compactDate } from './adminFormat'
 import { LoadError, StatusPill } from './parts'
 
 const fmt = (c: CompanyAdmin, amount: number) => inCurrency(c.currencyCode, () => moneyCompact(amount, c.currencySymbol))
@@ -99,15 +100,17 @@ export function AdminCompaniesPage() {
                 ))}
               </ul>
 
-              {/* Desktop: table */}
-              <div className="hidden lg:block">
-                <table className="table">
+              {/* Desktop: table. Every column fits from xl (1280) up; between lg and xl the
+                  low-value columns step out (customer count moves under the handle). The
+                  company column takes the leftover width and truncates; the scroll wrapper is
+                  only a safety net so nothing is ever clipped. */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className={DENSE_TABLE}>
                   <thead>
                     <tr>
                       <th>Company</th>
                       <th>Status</th>
-                      <th className="text-right">Customers</th>
-                      <th className="text-right">Sales</th>
+                      <th className="hidden xl:table-cell text-right">Customers</th>
                       <th className="text-right">Sales total</th>
                       <th className="text-right">Outstanding</th>
                       <th>Last sale</th>
@@ -122,7 +125,7 @@ export function AdminCompaniesPage() {
                         className="hover:bg-base-200 cursor-pointer transition-colors"
                         onClick={() => open(c)}
                       >
-                        <td className="max-w-[260px]">
+                        <td className="w-full max-w-0">
                           {/* Real link so the row is reachable by keyboard */}
                           <a
                             href={`/admin/companies/${c.id}`}
@@ -132,16 +135,27 @@ export function AdminCompaniesPage() {
                           >
                             {c.name}
                           </a>
-                          <div className="footnote text-secondary truncate">@{c.slug}</div>
+                          <div className="footnote text-secondary truncate">
+                            @{c.slug}
+                            <span className="xl:hidden"> · <span className="tabular">{num(c.customers)}</span> customers</span>
+                          </div>
                         </td>
                         <td><StatusPill suspended={c.isSuspended} /></td>
-                        <td className="text-right tabular">{num(c.customers)}</td>
-                        <td className="text-right tabular">{num(c.sales)}</td>
-                        <td className="text-right tabular font-semibold whitespace-nowrap" title={fmtFull(c, c.salesTotal)}>{fmt(c, c.salesTotal)}</td>
+                        <td className="hidden xl:table-cell text-right tabular">{num(c.customers)}</td>
+                        <td className="text-right whitespace-nowrap" title={fmtFull(c, c.salesTotal)}>
+                          <div className="tabular font-semibold">{fmt(c, c.salesTotal)}</div>
+                          <div className="footnote text-secondary"><span className="tabular">{num(c.sales)}</span> sale{c.sales === 1 ? '' : 's'}</div>
+                        </td>
                         <td className="text-right tabular whitespace-nowrap" title={fmtFull(c, c.outstanding)}>{fmt(c, c.outstanding)}</td>
-                        <td className="text-secondary whitespace-nowrap tabular">{c.lastSaleAt ? shortDate(c.lastSaleAt) : '—'}</td>
-                        <td className="hidden xl:table-cell text-secondary whitespace-nowrap tabular">{c.lastLoginAt ? shortDate(c.lastLoginAt) : 'Never'}</td>
-                        <td className="hidden xl:table-cell text-secondary whitespace-nowrap tabular">{shortDate(c.createdAt)}</td>
+                        <td className="text-secondary whitespace-nowrap tabular footnote" title={c.lastSaleAt ? shortDate(c.lastSaleAt) : undefined}>
+                          {c.lastSaleAt ? compactDate(c.lastSaleAt) : '—'}
+                        </td>
+                        <td className="hidden xl:table-cell text-secondary whitespace-nowrap tabular footnote" title={c.lastLoginAt ? dateTime(c.lastLoginAt) : undefined}>
+                          {c.lastLoginAt ? compactDate(c.lastLoginAt) : 'Never'}
+                        </td>
+                        <td className="hidden xl:table-cell text-secondary whitespace-nowrap tabular footnote" title={shortDate(c.createdAt)}>
+                          {compactDate(c.createdAt)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

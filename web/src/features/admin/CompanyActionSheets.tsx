@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { SelectField, TextField } from '../../components/fields'
 import { Sheet } from '../../components/Sheet'
 import { Button } from '../../components/ui'
@@ -49,7 +50,8 @@ export function ResetPasswordSheet({
       footer={<Button block onClick={submit} loading={reset.isPending}>Reset password</Button>}
     >
       <p className="subhead text-secondary mb-3">
-        The current password stops working straight away. Anyone signed in as @{company.slug} stays signed in until their session expires.
+        The current password stops working straight away, and anyone signed in as @{company.slug} is signed out.
+        They sign in again with the new password.
       </p>
       <form
         onSubmit={(e) => {
@@ -148,7 +150,8 @@ export function CopyCustomersSheet({ company, onClose }: { company: CompanyDetai
 
 /**
  * Destructive confirmation that only enables once the exact phrase is typed.
- * Same centered dialog styling as ConfirmProvider.
+ * Same centered dialog styling as ConfirmProvider. Portaled to <body> so no transformed or
+ * stacked ancestor (the page container, the app's header and tab bar) can move or cover it.
  */
 export function TypeToConfirmDialog({
   title,
@@ -170,8 +173,14 @@ export function TypeToConfirmDialog({
   const [typed, setTyped] = useState('')
   const id = useId()
   const ok = typed === phrase
-  return (
-    <div className="modal modal-open modal-bottom sm:modal-middle" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-t`}>
+  return createPortal(
+    <div
+      className="modal modal-open modal-bottom sm:modal-middle"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={`${id}-t`}
+      onKeyDown={(e) => e.key === 'Escape' && onCancel()}
+    >
       <div className="modal-box modal-pop sm:max-w-md">
         <div className="flex gap-3">
           <span
@@ -204,7 +213,6 @@ export function TypeToConfirmDialog({
             spellCheck={false}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && onCancel()}
           />
           <div className="flex justify-end gap-2 mt-6">
             <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -213,6 +221,7 @@ export function TypeToConfirmDialog({
         </form>
       </div>
       <button className="modal-backdrop" onClick={onCancel} aria-label="Cancel">close</button>
-    </div>
+    </div>,
+    document.body,
   )
 }

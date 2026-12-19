@@ -4,10 +4,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useConfirm } from '../../components/ConfirmProvider'
 import { MonthBarChart } from '../../components/MonthBarChart'
 import { Button, EmptyState, PaymentBadge, StatTile } from '../../components/ui'
-import { apiStatus, setToken } from '../../lib/api'
+import { apiStatus } from '../../lib/api'
 import { useCompanyDetail, useDeleteCompany, useImpersonate, useSetSuspended } from '../../lib/adminQueries'
 import { MONTHS, dateTime, dayMonth, inCurrency, money, moneyCompact, num, shortDate } from '../../lib/format'
-import { setImpersonation } from '../../lib/impersonation'
+import { startImpersonation } from '../../lib/impersonation'
 import { notify } from '../../lib/toast'
 import type { CompanyCredentials, CompanyDetail } from '../../lib/types'
 import { CopyCustomersSheet, ResetPasswordSheet, TypeToConfirmDialog } from './CompanyActionSheets'
@@ -75,8 +75,8 @@ function CompanyView({ company: c }: { company: CompanyDetail }) {
   const onImpersonate = async () => {
     try {
       const r = await impersonate.mutateAsync()
-      setToken(r.token)
-      setImpersonation({ companyId: c.id, companyName: r.company.name })
+      // Per-tab token: never overwrites a real company session in localStorage.
+      startImpersonation(r.token, { companyId: c.id, companyName: r.company.name })
       // Full navigation so the company app boots fresh with the tenant token.
       location.href = '/'
     } catch (e) {

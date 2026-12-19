@@ -37,8 +37,9 @@ function Wrap({
         {required && <span className="text-error ml-0.5" aria-hidden="true">*</span>}
       </label>
       {children}
-      {/* one reserved line: shows the error, else the hint — never shifts layout */}
-      <div className="min-h-[18px] pt-1 text-xs leading-tight">
+      {/* one reserved line: shows the error, else the hint — never shifts layout.
+          Height = pt-1 (4px) + one 15px line, so an error never grows it. */}
+      <div className="min-h-[19px] pt-1 text-xs leading-[15px]">
         {error ? (
           <span className="text-error">{error}</span>
         ) : hint ? (
@@ -146,6 +147,7 @@ export function Combobox({
 }) {
   const id = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -160,20 +162,35 @@ export function Combobox({
     const onDoc = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault() // handled: an enclosing Sheet must not close too
+      setOpen(false)
+      setQuery('')
+      btnRef.current?.focus()
+    }
     document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onKey, true)
+    }
   }, [open])
 
   return (
     <Wrap id={id} label={label} error={error} required={required} hint={hint}>
       <div ref={wrapRef} className="relative">
         <button
+          ref={btnRef}
           type="button"
           id={id}
+          aria-expanded={open}
           className={`input w-full flex items-center justify-between gap-2 text-left ${error ? 'input-error' : ''}`}
           onClick={() => setOpen((o) => !o)}
         >
-          <span className={selected ? '' : 'text-tertiary'}>{selected ? selected.label : placeholder}</span>
+          <span className={`min-w-0 truncate ${selected ? '' : 'text-tertiary'}`} title={selected?.label}>
+            {selected ? selected.label : placeholder}
+          </span>
           <ChevronDown size={18} className="opacity-50 shrink-0" />
         </button>
         {open && (
@@ -242,6 +259,7 @@ export function DateField({
 }) {
   const id = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
 
   const parsed = value ? parseISO(value) : null
@@ -258,13 +276,18 @@ export function DateField({
       setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault() // handled: an enclosing Sheet must not close too
+      // An open month/year menu closes first; the calendar stays open.
+      if (document.querySelector('[data-themed-menu]')) return
+      setOpen(false)
+      btnRef.current?.focus()
     }
     document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
 
@@ -274,8 +297,10 @@ export function DateField({
     <Wrap id={id} label={label} error={error} required={required} hint={hint}>
       <div ref={wrapRef} className="relative">
         <button
+          ref={btnRef}
           type="button"
           id={id}
+          aria-expanded={open}
           className={`input w-full flex items-center justify-between gap-2 text-left ${error ? 'input-error' : ''}`}
           onClick={() => setOpen((o) => !o)}
         >
@@ -367,7 +392,12 @@ export function ThemedSelect({
       setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      // Innermost popup (the calendar's month/year menus are these), so it always
+      // closes, even when the enclosing calendar's handler ran first.
+      if (e.key !== 'Escape') return
+      e.preventDefault() // handled: an enclosing Sheet must not close too
+      setOpen(false)
+      btnRef.current?.focus()
     }
     // Close when the background scrolls (the fixed menu would detach from its
     // trigger) — but NOT when scrolling inside the menu's own list.
@@ -377,12 +407,12 @@ export function ThemedSelect({
     }
     const onResize = () => setOpen(false)
     document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', onResize)
     return () => {
       document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './api'
+import { api, apiStatus } from './api'
 import type {
   Company,
   Customer,
@@ -66,6 +66,22 @@ function invalidateSales(qc: ReturnType<typeof useQueryClient>) {
   // A customer's detail tiles and monthly chart are built from its sales too.
   qc.invalidateQueries({ queryKey: ['customer'] })
   qc.invalidateQueries({ queryKey: ['customer-summary'] })
+  // Single-sale views (edit drawer lookup, printable invoice) show amounts, status and notes.
+  qc.invalidateQueries({ queryKey: ['sale'] })
+  qc.invalidateQueries({ queryKey: ['invoice'] })
+}
+
+/** Drops the cached single-sale views of one sale, so reopening them never flashes the old
+ * amounts/status while the refetch runs (an invalidated query still shows its stale data). */
+function forgetSale(qc: ReturnType<typeof useQueryClient>, id: string | undefined) {
+  if (!id) return
+  qc.removeQueries({ queryKey: ['sale', id] })
+  qc.removeQueries({ queryKey: ['invoice', id] })
+}
+
+/** Retry once on network/5xx, never on a 404 (the record is gone, retrying only delays the message). */
+function retryUnlessNotFound(failureCount: number, error: unknown) {
+  return apiStatus(error) !== 404 && failureCount < 1
 }
 
 export function useSaveSale() {
@@ -75,7 +91,10 @@ export function useSaveSale() {
       if (id) return (await api.put<Sale>(`/api/sales/${id}`, body)).data
       return (await api.post<Sale>('/api/sales', body)).data
     },
-    onSuccess: () => invalidateSales(qc),
+    onSuccess: (_sale, { id }) => {
+      forgetSale(qc, id)
+      invalidateSales(qc)
+    },
   })
 }
 
@@ -83,7 +102,20 @@ export function useDeleteSale() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => api.delete(`/api/sales/${id}`),
-    onSuccess: () => invalidateSales(qc),
+    onSuccess: (_r, id) => {
+      forgetSale(qc, id)
+      invalidateSales(qc)
+    },
+  })
+}
+
+/** One sale by id, from any month (used to open the edit drawer from other pages). */
+export function useSale(id: string | undefined) {
+  return useQuery({
+    queryKey: ['sale', id],
+    enabled: !!id,
+    queryFn: async () => (await api.get<Sale>(`/api/sales/${id}`)).data,
+    retry: retryUnlessNotFound,
   })
 }
 
@@ -92,6 +124,7 @@ export function useInvoice(id: string | undefined) {
     queryKey: ['invoice', id],
     enabled: !!id,
     queryFn: async () => (await api.get<InvoiceDoc>(`/api/sales/${id}/invoice`)).data,
+    retry: retryUnlessNotFound,
   })
 }
 

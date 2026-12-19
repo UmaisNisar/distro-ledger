@@ -107,15 +107,20 @@ export function AppLayout() {
           {impersonation && (
             <div
               role="status"
-              className="h-9 flex items-center justify-center gap-2 px-4 text-[0.82rem] border-b border-base-300"
+              className="h-9 flex items-center justify-center gap-2 px-4 text-[0.82rem] whitespace-nowrap border-b border-base-300"
               style={{ background: 'color-mix(in oklab, var(--color-warning) 22%, var(--color-base-100))' }}
             >
-              <span className="truncate min-w-0">
-                Viewing as <b>{impersonation.companyName}</b> (admin)
-              </span>
+              {/* Only the company name truncates, so "Admin view" and "Return" always fit on a phone. */}
+              <span className="shrink-0">Admin view</span>
               <span aria-hidden="true">·</span>
-              <button type="button" onClick={endImpersonation} className="font-semibold underline underline-offset-4 shrink-0">
-                Return to admin
+              <b className="truncate min-w-0">{impersonation.companyName}</b>
+              <button
+                type="button"
+                onClick={endImpersonation}
+                aria-label="Return to admin panel"
+                className="ml-1 font-semibold underline underline-offset-4 shrink-0"
+              >
+                Return<span className="hidden sm:inline"> to admin</span>
               </button>
             </div>
           )}

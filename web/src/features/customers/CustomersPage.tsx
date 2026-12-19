@@ -89,6 +89,7 @@ export function CustomersPage() {
       await del.mutateAsync(detail.data.id)
       notify.success('Customer deleted')
       setSelectedId(undefined)
+      setMobileDetail(false)
       navigate('/customers', { replace: true })
     } catch (e) {
       notify.fromError(e)
@@ -171,7 +172,17 @@ export function CustomersPage() {
           >
             <ChevronLeft size={16} /> All customers
           </button>
-          {!detail.data ? (
+          {!selectedId ? (
+            // Nothing selected (e.g. the customer was just deleted and the list is empty or
+            // filtered): show no stale detail and no actions.
+            <div className="panel py-16">
+              <EmptyState icon={Users} title="No customer selected" subtitle="Pick a customer from the list, or add a new one." />
+            </div>
+          ) : detail.isError ? (
+            <div className="panel py-16">
+              <EmptyState icon={Users} title="Customer not found" subtitle="It may have been deleted. Pick another customer from the list." />
+            </div>
+          ) : !detail.data ? (
             <div className="panel"><SkeletonRows count={5} /></div>
           ) : (
             <div className="flex flex-col gap-4">

@@ -139,7 +139,12 @@ export function useDeleteCustomer() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => api.delete(`/api/customers/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] }),
+    onSuccess: (_r, id) => {
+      // Drop the deleted customer's cached detail so no view can keep showing it.
+      qc.removeQueries({ queryKey: ['customer', id] })
+      qc.removeQueries({ queryKey: ['customer-summary', id] })
+      qc.invalidateQueries({ queryKey: ['customers'] })
+    },
   })
 }
 

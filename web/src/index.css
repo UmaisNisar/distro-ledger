@@ -110,9 +110,18 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
 }
 
+/* DaisyUI paints the root element with --root-bg (base-100 by default). The page
+ * canvas must match the body, or content taller than the viewport scrolls onto a
+ * second, differently colored band. */
+:root {
+  --root-bg: var(--color-base-200);
+}
 html,
 body,
 #root {
+  min-height: 100%;
+}
+html {
   height: 100%;
 }
 body {

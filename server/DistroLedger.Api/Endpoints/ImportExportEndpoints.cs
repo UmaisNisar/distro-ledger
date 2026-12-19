@@ -113,6 +113,76 @@ public static class ImportExportEndpoints
         .DisableAntiforgery()
         .RequireAuthorization();
 
+        // ---- Import customers from a CSV (same columns as the customers export) ----
+        // Customer master data only: no sales are created. Rows whose name already exists
+        // (case-insensitive) are skipped, so re-running the same file is safe.
+        app.MapPost("/api/import/customers", async (IFormFile file, AppDbContext db, CancellationToken ct) =>
+        {
+            if (file is null || file.Length == 0)
+                return Results.BadRequest(new { message = "No file uploaded." });
+
+            var tenantId = db.CurrentTenantId;
+            var existing = (await db.Customers.Select(c => c.Name).ToListAsync(ct))
+                .Select(Norm).ToHashSet();
+
+            int imported = 0, skipped = 0;
+            var errors = new List<string>();
+
+            using var reader = new StreamReader(file.OpenReadStream(), Encoding.UTF8);
+            using var csv = new CsvReader(reader, new CsvConfiguration(CultureInfo.InvariantCulture)
+            {
+                HasHeaderRecord = true,
+                MissingFieldFound = null,
+                BadDataFound = null,
+                TrimOptions = TrimOptions.Trim
+            });
+
+            await csv.ReadAsync();
+            csv.ReadHeader();
+
+            var row = 1;
+            while (await csv.ReadAsync())
+            {
+                row++;
+                var name = Field(csv, "Customer Name", "Customer", "Name");
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    skipped++;
+                    continue; // blank row
+                }
+
+                if (name.Length > 300)
+                {
+                    errors.Add($"Row {row}: customer name is longer than 300 characters.");
+                    skipped++;
+                    continue;
+                }
+
+                if (!existing.Add(Norm(name)))
+                {
+                    skipped++; // already exists (or repeated in the file)
+                    continue;
+                }
+
+                db.Customers.Add(new Customer
+                {
+                    TenantId = tenantId,
+                    Name = name,
+                    TaxId = Field(csv, "Tax ID", "TaxId", "NTN #", "NTN"),
+                    OtherIds = Field(csv, "Other IDs", "OtherIds"),
+                    Phone = Field(csv, "Phone"),
+                    Address = Field(csv, "Address"),
+                    City = Field(csv, "City")
+                });
+                imported++;
+            }
+
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new ImportResult(imported, skipped, errors));
+        })
+        .DisableAntiforgery()
+        .RequireAuthorization();
+
         // ---- Export sales as CSV ----
         app.MapGet("/api/export/sales.csv", async (AppDbContext db, int? year, CancellationToken ct) =>
         {

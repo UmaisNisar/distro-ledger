@@ -171,3 +171,15 @@ export function useImportSales() {
     onSuccess: () => invalidateSales(qc),
   })
 }
+
+export function useImportCustomers() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      return (await api.post<ImportResult>('/api/import/customers', form)).data
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] }),
+  })
+}

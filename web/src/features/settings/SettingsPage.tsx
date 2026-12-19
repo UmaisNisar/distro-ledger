@@ -8,7 +8,7 @@ import { Page } from '../../components/Page'
 import { TextField } from '../../components/fields'
 import { Button, SectionHeader } from '../../components/ui'
 import { api } from '../../lib/api'
-import { useImportSales, useUpdateSettings } from '../../lib/queries'
+import { useImportCustomers, useImportSales, useUpdateSettings } from '../../lib/queries'
 import { notify } from '../../lib/toast'
 import { ACCENT_PRESETS, applyAccent } from '../../theme/theme'
 
@@ -29,7 +29,9 @@ export function SettingsPage() {
   const { company, setCompany } = useAuth()
   const update = useUpdateSettings()
   const importSales = useImportSales()
+  const importCustomers = useImportCustomers()
   const fileRef = useRef<HTMLInputElement>(null)
+  const customersFileRef = useRef<HTMLInputElement>(null)
 
   const {
     register,
@@ -73,6 +75,16 @@ export function SettingsPage() {
     try {
       const r = await importSales.mutateAsync(file)
       notify.success(`Imported ${r.imported} sale${r.imported === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped}` : ''}`)
+      if (r.errors.length) notify.error(`${r.errors.length} row(s) had issues`)
+    } catch (e) {
+      notify.fromError(e)
+    }
+  }
+
+  const onImportCustomers = async (file: File) => {
+    try {
+      const r = await importCustomers.mutateAsync(file)
+      notify.success(`Imported ${r.imported} customer${r.imported === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped} (blank or already existing)` : ''}`)
       if (r.errors.length) notify.error(`${r.errors.length} row(s) had issues`)
     } catch (e) {
       notify.fromError(e)
@@ -162,7 +174,8 @@ export function SettingsPage() {
         <SectionHeader>Data</SectionHeader>
         <p className="subhead text-secondary mb-3">
           Import sales from a CSV (Date, Customer Name, {company?.taxIdLabel ?? 'NTN #'}, Amount, Payment Status, Payment Method, Notes).
-          Missing customers are created automatically.
+          Missing customers are created automatically. Import customers takes the same columns as Export
+          customers, without any sales; customers that already exist are skipped.
         </p>
         <input
           ref={fileRef}
@@ -175,9 +188,23 @@ export function SettingsPage() {
             e.target.value = ''
           }}
         />
+        <input
+          ref={customersFileRef}
+          type="file"
+          accept=".csv,text/csv"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) onImportCustomers(f)
+            e.target.value = ''
+          }}
+        />
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => fileRef.current?.click()} loading={importSales.isPending}>
             <Upload size={16} /> Import CSV
+          </Button>
+          <Button variant="secondary" onClick={() => customersFileRef.current?.click()} loading={importCustomers.isPending}>
+            <Upload size={16} /> Import customers
           </Button>
           <Button variant="secondary" onClick={() => download('/api/export/sales.csv', 'sales.csv')}>
             <Download size={16} /> Export sales

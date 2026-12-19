@@ -211,4 +211,53 @@ public class ApiIntegrationTests : IClassFixture<ApiFactory>
         var overview = await client.GetFromJsonAsync<OverviewDto>("/api/dashboard/overview", Json);
         Assert.Equal(43730m, overview!.YearSales);
     }
+
+    [Fact]
+    public async Task Customer_export_imports_into_another_company_without_sales_and_skips_existing()
+    {
+        var source = await OnboardClientAsync("custsrc");
+        var salesCsv = string.Join("\n", new[]
+        {
+            "Date,Customer Name,NTN #,Amount,Payment Status",
+            "01-Feb-2026,ZEE MART,0018406,18640,Paid",
+            "02-Feb-2026,\"JUTT, MILK SHOP\",C 105079-4,23540,",
+        });
+        using (var salesForm = CsvForm(salesCsv))
+            (await source.PostAsync("/api/import/sales", salesForm)).EnsureSuccessStatusCode();
+
+        var exported = await source.GetStringAsync("/api/export/customers.csv");
+
+        var target = await OnboardClientAsync("custdst");
+        async Task<ImportResult> ImportCustomers()
+        {
+            using var form = CsvForm(exported);
+            var res = await target.PostAsync("/api/import/customers", form);
+            res.EnsureSuccessStatusCode();
+            return (await res.Content.ReadFromJsonAsync<ImportResult>(Json))!;
+        }
+
+        var first = await ImportCustomers();
+        Assert.Equal(2, first.Imported);
+
+        var customers = await target.GetFromJsonAsync<CustomerDto[]>("/api/customers", Json);
+        Assert.Equal(new[] { "JUTT, MILK SHOP", "ZEE MART" }, customers!.Select(c => c.Name).OrderBy(n => n).ToArray());
+        Assert.Equal("0018406", customers!.Single(c => c.Name == "ZEE MART").TaxId);
+
+        var sales = await target.GetFromJsonAsync<PagedResult<SaleDto>>("/api/sales?page=1&pageSize=50", Json);
+        Assert.Equal(0, sales!.Total);
+
+        // Re-importing the same file creates nothing new.
+        var second = await ImportCustomers();
+        Assert.Equal(0, second.Imported);
+        Assert.Equal(2, second.Skipped);
+    }
+
+    private static MultipartFormDataContent CsvForm(string csv)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        form.Add(file, "file", "data.csv");
+        return form;
+    }
 }

@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, getToken, setToken } from '../lib/api'
+import { toast } from 'sonner'
+import { api, clearSessionToken, getToken, setToken, takeSessionNotice } from '../lib/api'
+import { setImpersonation } from '../lib/impersonation'
 import type { AuthResponse, Company } from '../lib/types'
 import { applyAccent } from '../theme/theme'
 import { setNumberingSystem } from '../lib/format'
@@ -34,6 +36,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
     async function boot() {
+      // A forced sign-out (company suspended) left a reason to show on the sign-in page.
+      // Sonner replays toasts raised before the Toaster mounts.
+      const notice = takeSessionNotice()
+      if (notice) toast.error(notice, { id: 'session-notice', duration: Infinity })
       // No token: nothing to hydrate, and asking anyway only produces a 401.
       if (!getToken()) {
         if (active) setReady(true)
@@ -58,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: unknown) => {
       const { data } = await api.post<AuthResponse>('/api/onboarding', payload)
       resetCache()
+      setImpersonation(null) // a real sign-in replaces any leftover per-tab admin session
       setToken(data.token)
       setCompany(data.company)
     },
@@ -68,6 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (slug: string, password: string) => {
       const { data } = await api.post<AuthResponse>('/api/auth/login', { slug, password })
       resetCache()
+      toast.dismiss('session-notice')
+      setImpersonation(null) // a real sign-in replaces any leftover per-tab admin session
       setToken(data.token)
       setCompany(data.company)
     },
@@ -75,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const logout = useCallback(() => {
-    setToken(null)
+    clearSessionToken()
     setCompanyState(null)
     resetCache()
   }, [resetCache])

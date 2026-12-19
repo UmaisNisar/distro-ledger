@@ -45,22 +45,18 @@ public static class AdminCompanyEndpoints
         group.MapPost("/companies", async (
             CreateCompanyRequest req, AppDbContext db, PasswordHasher hasher, CancellationToken ct) =>
         {
-            var slug = (req.Slug ?? "").Trim().ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(req.Name) || string.IsNullOrWhiteSpace(slug))
-                return Results.BadRequest(new { message = "Name and handle are required." });
-            if (!System.Text.RegularExpressions.Regex.IsMatch(slug, "^[a-z0-9-]+$"))
-                return Results.BadRequest(new { message = "Handle may contain only lowercase letters, numbers and hyphens." });
+            var slug = req.Slug.Trim().ToLowerInvariant();
             if (await db.Tenants.AnyAsync(t => t.Slug == slug, ct))
                 return Results.Conflict(new { message = "That company handle is already taken." });
 
-            var password = string.IsNullOrWhiteSpace(req.Password) ? PasswordGenerator.Generate() : req.Password!.Trim();
+            var password = string.IsNullOrWhiteSpace(req.Password) ? PasswordGenerator.Generate() : req.Password!;   // as sent: logins do not trim
 
             var tenant = new Tenant
             {
                 Name = req.Name.Trim(),
                 Slug = slug,
                 PasswordHash = hasher.Hash(password),
-                ThemeColor = Blank(req.ThemeColor, "#0A84FF"),
+                ThemeColor = Blank(req.ThemeColor, "#17613F"),   // house default, same as onboarding
                 CurrencyCode = Blank(req.CurrencyCode, "PKR"),
                 CurrencySymbol = Blank(req.CurrencySymbol, "Rs"),
                 TaxIdLabel = Blank(req.TaxIdLabel, "NTN #"),
@@ -73,7 +69,8 @@ public static class AdminCompanyEndpoints
             await db.SaveChangesAsync(ct);
 
             return Results.Ok(new CompanyCredentials(ToListDto(tenant, 0, NoSales), tenant.Slug, password));
-        });
+        })
+        .ValidateBody<CreateCompanyRequest>();
 
         // ---- Edit settings (incl. handle) ----
         group.MapPut("/companies/{id:guid}", async (
@@ -110,7 +107,7 @@ public static class AdminCompanyEndpoints
             var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == id, ct);
             if (tenant is null) return Results.NotFound();
 
-            var password = string.IsNullOrWhiteSpace(req?.Password) ? PasswordGenerator.Generate() : req.Password.Trim();
+            var password = string.IsNullOrWhiteSpace(req?.Password) ? PasswordGenerator.Generate() : req.Password;   // as sent: logins do not trim
             tenant.PasswordHash = hasher.Hash(password);
             tenant.PasswordChangedAt = DateTime.UtcNow;   // revokes the company's existing tokens
             await db.SaveChangesAsync(ct);

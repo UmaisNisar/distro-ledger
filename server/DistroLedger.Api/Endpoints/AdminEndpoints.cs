@@ -94,7 +94,7 @@ public static class AdminEndpoints
             if (!hasher.Verify(req.CurrentPassword, admin.PasswordHash))
                 return Results.BadRequest(new { message = "Current password is incorrect." });
 
-            admin.PasswordHash = hasher.Hash(req.NewPassword);
+            admin.PasswordHash = hasher.Hash(req.NewPassword);   // as sent: logins do not trim
             admin.PasswordChangedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
             return Results.Ok(IssueToken(tokens, admin));
@@ -117,7 +117,7 @@ public static class AdminEndpoints
             if (await db.PlatformAdmins.AnyAsync(a => a.Username == username, ct))
                 return Results.Conflict(new { message = "That username is already taken." });
 
-            var password = string.IsNullOrWhiteSpace(req.Password) ? PasswordGenerator.Generate(14) : req.Password.Trim();
+            var password = string.IsNullOrWhiteSpace(req.Password) ? PasswordGenerator.Generate(14) : req.Password;   // as sent: logins do not trim
             var admin = new PlatformAdmin { Username = username, PasswordHash = hasher.Hash(password) };
             db.PlatformAdmins.Add(admin);
             await db.SaveChangesAsync(ct);

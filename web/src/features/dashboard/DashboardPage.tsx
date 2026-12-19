@@ -8,7 +8,10 @@ import { Button, EmptyState, LinkAction, PaymentBadge, SkeletonRows, StatTile } 
 import { SaleRowCard } from '../../components/rows'
 import { compactAmount, localToday, money, moneyCompact, shortDate } from '../../lib/format'
 import { useCustomers, useOverview, useSales } from '../../lib/queries'
+import { CustomerForm } from '../customers/CustomerForm'
 import { SaleForm } from '../sales/SaleForm'
+
+const salesCount = (n: number) => `${n} ${n === 1 ? 'sale' : 'sales'}`
 
 export function DashboardPage() {
   const { company } = useAuth()
@@ -19,6 +22,7 @@ export function DashboardPage() {
   const recent = useSales({ pageSize: 8, page: 1 })
   const customers = useCustomers()
   const [formOpen, setFormOpen] = useState(false)
+  const [customerFormOpen, setCustomerFormOpen] = useState(false)
   const noCustomers = customers.data && customers.data.length === 0
 
   const trend = data?.trend ?? []
@@ -31,7 +35,9 @@ export function DashboardPage() {
   const [sel, setSel] = useState<number | null>(null)
   const selected = sel ?? defaultSel
 
-  const selMonth = trend[selected]
+  // Nothing sold this year yet: show guidance instead of twelve empty bars.
+  const yearEmpty = !!data && trend.every((m) => m.total === 0)
+  const selMonth = yearEmpty ? undefined : trend[selected]
   const prevMonth = selected > 0 ? trend[selected - 1] : undefined
   const delta =
     prevMonth && prevMonth.total > 0 && selMonth && selMonth.total > 0
@@ -55,7 +61,7 @@ export function DashboardPage() {
       action={
         <div className="flex items-center gap-3">
           <span className="hidden sm:block footnote text-secondary">As of {shortDate(localToday())}</span>
-          <Button onClick={() => setFormOpen(true)} disabled={noCustomers}>
+          <Button onClick={() => setFormOpen(true)} disabled={noCustomers} title={noCustomers ? 'Add a customer first' : undefined}>
             <Plus size={18} /> New sale
           </Button>
         </div>
@@ -67,8 +73,8 @@ export function DashboardPage() {
           Array.from({ length: 4 }).map((_, i) => <div key={i} className="panel h-[104px] skeleton" />)
         ) : (
           <>
-            <StatTile icon={TrendingUp} label="This month" value={moneyCompact(data.monthSales, symbol)} hint={`${data.monthTransactions} sales`} invert onClick={() => goMonth(new Date().getMonth())} tip="Total sales recorded this calendar month" />
-            <StatTile icon={CalendarRange} label="This year" value={moneyCompact(data.yearSales, symbol)} hint={`${trend.reduce((a, m) => a + m.transactions, 0)} sales`} onClick={() => navigate('/sales')} tip={`Total sales recorded in ${year}`} />
+            <StatTile icon={TrendingUp} label="This month" value={moneyCompact(data.monthSales, symbol)} hint={salesCount(data.monthTransactions)} invert onClick={() => goMonth(new Date().getMonth())} tip="Total sales recorded this calendar month" />
+            <StatTile icon={CalendarRange} label="This year" value={moneyCompact(data.yearSales, symbol)} hint={salesCount(trend.reduce((a, m) => a + m.transactions, 0))} onClick={() => navigate('/sales')} tip={`Total sales recorded in ${year}`} />
             <StatTile icon={Wallet} label="Outstanding" value={moneyCompact(data.totalOutstanding, symbol)} hint="receivables" onClick={() => navigate('/receivables')} tip="Unpaid balance across all invoices" />
             <StatTile icon={Users} label="Customers" value={String(data.customerCount)} hint="on file" onClick={() => navigate('/customers')} tip="Customers on file" />
           </>
@@ -84,7 +90,7 @@ export function DashboardPage() {
               <p className="subhead text-secondary mt-1">
                 {selMonth ? (
                   <>
-                    {selMonth.monthName} · <span className="tabular text-base-content">{money(selMonth.total, symbol)}</span> · {selMonth.transactions} sales
+                    {selMonth.monthName} · <span className="tabular text-base-content">{money(selMonth.total, symbol)}</span> · {salesCount(selMonth.transactions)}
                     {delta !== null && (
                       <span style={{ color: delta >= 0 ? 'var(--color-success)' : 'var(--color-error)' }}>
                         {' · '}{delta >= 0 ? '▲' : '▼'} {Math.abs(delta).toFixed(1)}% vs {prevMonth!.monthName.slice(0, 3)}
@@ -92,14 +98,30 @@ export function DashboardPage() {
                     )}
                   </>
                 ) : (
-                  'No data yet'
+                  `No sales recorded in ${year} yet`
                 )}
               </p>
             </div>
             <Button variant="secondary" size="sm" onClick={() => goMonth(selected)}>Open in ledger</Button>
           </div>
           {isLoading || !data ? (
-            <div className="skeleton h-[240px] w-full rounded-xl" />
+            <div className="skeleton h-[264px] w-full rounded-xl" />
+          ) : yearEmpty ? (
+            // Same height as the chart (240px bars + gap + month labels) so nothing moves.
+            <div className="h-[264px] grid place-items-center rounded-xl border border-dashed border-base-300 px-6 text-center">
+              <div className="flex flex-col items-center gap-3">
+                <p className="subhead text-secondary max-w-sm">
+                  {noCustomers
+                    ? 'Add your first customer, then record a sale. Monthly totals appear here.'
+                    : 'Record a sale and monthly totals appear here.'}
+                </p>
+                {noCustomers ? (
+                  <Button size="sm" onClick={() => setCustomerFormOpen(true)}><Plus size={16} /> Add customer</Button>
+                ) : (
+                  <Button size="sm" onClick={() => setFormOpen(true)} disabled={!customers.data}><Plus size={16} /> New sale</Button>
+                )}
+              </div>
+            </div>
           ) : (
             <MonthBarChart data={trend} selected={selected} onSelect={setSel} />
           )}
@@ -107,8 +129,11 @@ export function DashboardPage() {
 
         {/* Top customers */}
         <div className="panel p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <h2 className="title-2">Top customers</h2>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="title-2">Top customers</h2>
+              <p className="footnote text-secondary mt-0.5">By all-time sales</p>
+            </div>
             <LinkAction onClick={() => navigate('/customers')}>All customers</LinkAction>
           </div>
           {customers.isLoading ? (
@@ -128,7 +153,12 @@ export function DashboardPage() {
               ))}
             </div>
           ) : (
-            <EmptyState icon={Users} title="No customers yet" />
+            <EmptyState
+              icon={Users}
+              title={noCustomers ? 'No customers yet' : 'No sales yet'}
+              subtitle={noCustomers ? 'Add the shops you sell to, then record sales against them.' : 'Customers appear here once they have sales.'}
+              action={noCustomers ? <Button size="sm" onClick={() => setCustomerFormOpen(true)}><Plus size={16} /> Add customer</Button> : undefined}
+            />
           )}
         </div>
       </div>
@@ -180,6 +210,7 @@ export function DashboardPage() {
         )}
       </div>
 
+      {customerFormOpen && <CustomerForm open={customerFormOpen} onClose={() => setCustomerFormOpen(false)} />}
       {formOpen && (
         <SaleForm open={formOpen} onClose={() => setFormOpen(false)} customers={customers.data ?? []} />
       )}

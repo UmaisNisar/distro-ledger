@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { StrictMode } from 'react'
+import { StrictMode, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { Toaster } from 'sonner'
@@ -20,12 +20,24 @@ const queryClient = new QueryClient({
   },
 })
 
+// Toasts must not cover drawer/modal chrome. Desktop (sidebar layout, >= lg):
+// bottom-left, clear of the right-side Sheet's title, close button and footer
+// actions. Phone/tablet (bottom tab bar): top-center.
+const DESKTOP_QUERY = '(min-width: 1024px)'
+function subscribeDesktop(onChange: () => void) {
+  const mq = window.matchMedia(DESKTOP_QUERY)
+  mq.addEventListener('change', onChange)
+  return () => mq.removeEventListener('change', onChange)
+}
+const isDesktop = () => window.matchMedia(DESKTOP_QUERY).matches
+
 function AppToaster() {
   const { mode } = useThemeMode()
+  const desktop = useSyncExternalStore(subscribeDesktop, isDesktop)
   return (
     <Toaster
       theme={mode}
-      position="top-right"
+      position={desktop ? 'bottom-left' : 'top-center'}
       richColors
       closeButton
       toastOptions={{ style: { fontFamily: 'var(--font-app)' } }}

@@ -3,7 +3,13 @@ import { AppLayout } from './app/AppLayout'
 import { useAdmin } from './auth/AdminContext'
 import { useAuth } from './auth/AuthContext'
 import { Spinner } from './components/ui'
+import { AdminAccountPage } from './features/admin/AdminAccountPage'
+import { AdminActivityPage } from './features/admin/AdminActivityPage'
+import { AdminAdminsPage } from './features/admin/AdminAdminsPage'
+import { AdminCompaniesPage } from './features/admin/AdminCompaniesPage'
+import { AdminCompanyDetailPage } from './features/admin/AdminCompanyDetailPage'
 import { AdminDashboard } from './features/admin/AdminDashboard'
+import { AdminLayout } from './features/admin/AdminLayout'
 import { AdminLoginPage } from './features/admin/AdminLoginPage'
 import { CustomersPage } from './features/customers/CustomersPage'
 import { DashboardPage } from './features/dashboard/DashboardPage'
@@ -59,7 +65,15 @@ export function App() {
 
       {/* Platform admin */}
       <Route path="/admin/login" element={<AdminPublicOnly><AdminLoginPage /></AdminPublicOnly>} />
-      <Route path="/admin" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
+      <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="companies" element={<AdminCompaniesPage />} />
+        <Route path="companies/:id" element={<AdminCompanyDetailPage />} />
+        <Route path="admins" element={<AdminAdminsPage />} />
+        <Route path="activity" element={<AdminActivityPage />} />
+        <Route path="account" element={<AdminAccountPage />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Route>
 
       {/* Printable invoice (authed, no app chrome) */}
       <Route path="/invoice/:id" element={<RequireAuth><InvoicePage /></RequireAuth>} />

@@ -14,6 +14,27 @@ export function setNumberingSystem(currencyCode?: string | null) {
   numberingSystem = currencyCode && SOUTH_ASIAN.has(currencyCode.toUpperCase()) ? 'south-asian' : 'western'
 }
 
+/** Runs a formatter under another company's numbering system (the admin panel
+ * shows many currencies on one screen), then restores the current one. */
+export function inCurrency<T>(currencyCode: string | null | undefined, fn: () => T): T {
+  const prev = numberingSystem
+  setNumberingSystem(currencyCode)
+  try {
+    return fn()
+  } finally {
+    numberingSystem = prev
+  }
+}
+
+/** Date + time in the viewer's timezone, for real timestamps (logins, audit events). */
+export function dateTime(iso: string): string {
+  try {
+    return format(parseISO(iso), 'd MMM yyyy, HH:mm')
+  } catch {
+    return iso
+  }
+}
+
 const groupLocale = () => (numberingSystem === 'south-asian' ? 'en-IN' : 'en-US')
 const trim = (s: string) => s.replace(/\.?0+$/, '')
 

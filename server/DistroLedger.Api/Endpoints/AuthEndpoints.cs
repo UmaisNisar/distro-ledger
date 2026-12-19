@@ -43,17 +43,35 @@ public static class AuthEndpoints
 
         // ---- Login ----
         app.MapPost("/api/auth/login", async (
-            LoginRequest req, AppDbContext db, PasswordHasher hasher, TokenService tokens, CancellationToken ct) =>
+            LoginRequest req, AppDbContext db, PasswordHasher hasher, TokenService tokens,
+            LoginLockout lockout, CancellationToken ct) =>
         {
             var slug = req.Slug.Trim().ToLowerInvariant();
+            var account = LoginLockout.TenantKey(slug);
+            if (lockout.IsLockedOut(account))
+                return Results.Json(new { message = LoginLockout.Message }, statusCode: StatusCodes.Status429TooManyRequests);
+
             var tenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Slug == slug, ct);
             if (tenant is null || !hasher.Verify(req.Password, tenant.PasswordHash))
+            {
+                lockout.RecordFailure(account);
                 return Results.Unauthorized();
+            }
+            lockout.Reset(account);
+
+            // Checked after the password so suspension status is not revealed to guessers.
+            if (tenant.IsSuspended)
+                return Results.Json(new { message = TenantSuspensionMiddleware.SuspendedMessage },
+                    statusCode: StatusCodes.Status403Forbidden);
+
+            tenant.LastLoginAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
 
             var (token, expires) = tokens.Create(tenant);
             return Results.Ok(new AuthResponse(token, expires, tenant.ToDto()));
         })
         .ValidateBody<LoginRequest>()
+        .RequireRateLimiting(LoginRateLimit.PolicyName)
         .AllowAnonymous();
 
         // ---- Current company (from JWT) ----

@@ -158,10 +158,91 @@ public record CompanyAdminDto(
     string Slug,
     string CurrencyCode,
     string CurrencySymbol,
-    int CustomerCount,
-    int SaleCount,
-    decimal TotalSales,
+    bool IsSuspended,
+    int Customers,
+    int Sales,
+    decimal SalesTotal,
+    decimal Outstanding,
+    DateTime? LastSaleAt,
+    DateTime? LastLoginAt,
     DateTime CreatedAt);
 
 /// <summary>Returned on create / reset — the plaintext password is shown only once.</summary>
 public record CompanyCredentials(CompanyAdminDto Company, string Slug, string Password);
+
+public record AdminStatsDto(
+    int Companies,
+    int ActiveCompanies,
+    int SuspendedCompanies,
+    int Customers,
+    int Sales,
+    decimal SalesTotal,
+    decimal OutstandingTotal,
+    int Sales30d,
+    decimal SalesTotal30d,
+    int NewCompanies30d);
+
+public record AdminMonthTotal(int Year, int Month, decimal Total, int Count);
+
+public record AdminRecentSale(
+    string InvoiceNumber, DateTime Date, string CustomerName, decimal Amount, PaymentStatus PaymentStatus);
+
+public record CompanyDetailDto(
+    Guid Id,
+    string Name,
+    string Slug,
+    string ThemeColor,
+    string CurrencyCode,
+    string CurrencySymbol,
+    string TaxIdLabel,
+    string InvoicePrefix,
+    string? Address,
+    string? Phone,
+    string? City,
+    bool IsSuspended,
+    DateTime CreatedAt,
+    DateTime? LastLoginAt,
+    int Customers,
+    int Sales,
+    decimal SalesTotal,
+    decimal Outstanding,
+    DateTime? LastSaleAt,
+    IReadOnlyList<AdminMonthTotal> Monthly,
+    IReadOnlyList<AdminRecentSale> RecentSales);
+
+public record AdminUpdateCompanyRequest(
+    string Name,
+    string Slug,
+    string ThemeColor,
+    string CurrencyCode,
+    string CurrencySymbol,
+    string TaxIdLabel,
+    string InvoicePrefix,
+    string? Address,
+    string? Phone,
+    string? City);
+
+public record ResetPasswordRequest(string? Password);   // blank => auto-generated
+
+public record CopyCustomersRequest(Guid SourceCompanyId);
+
+public record CopyCustomersResult(int Imported, int Skipped);
+
+public record PlatformAdminDto(Guid Id, string Username, DateTime CreatedAt, DateTime? LastLoginAt, bool IsYou);
+
+public record CreateAdminRequest(string Username, string? Password);   // blank => auto-generated
+
+/// <summary>Returned on admin create — the plaintext password is shown only once.</summary>
+public record AdminCredentials(PlatformAdminDto Admin, string Username, string Password);
+
+public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
+public record AuditLogEntryDto(
+    long Id,
+    DateTime OccurredAt,
+    string TableName,
+    string Operation,
+    string? RecordId,
+    Guid? TenantId,
+    IReadOnlyList<string>? ChangedCols,
+    string? Summary);

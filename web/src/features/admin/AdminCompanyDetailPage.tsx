@@ -1,0 +1,327 @@
+import { ChevronLeft, Pencil } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useConfirm } from '../../components/ConfirmProvider'
+import { MonthBarChart } from '../../components/MonthBarChart'
+import { Button, EmptyState, PaymentBadge, StatTile } from '../../components/ui'
+import { apiStatus, setToken } from '../../lib/api'
+import { useCompanyDetail, useDeleteCompany, useImpersonate, useSetSuspended } from '../../lib/adminQueries'
+import { MONTHS, dateTime, dayMonth, inCurrency, money, moneyCompact, num, shortDate } from '../../lib/format'
+import { setImpersonation } from '../../lib/impersonation'
+import { notify } from '../../lib/toast'
+import type { CompanyCredentials, CompanyDetail } from '../../lib/types'
+import { CopyCustomersSheet, ResetPasswordSheet, TypeToConfirmDialog } from './CompanyActionSheets'
+import { CompanyEditSheet } from './CompanyEditSheet'
+import { CredentialsModal } from './CredentialsModal'
+import { LoadError, StatusPill } from './parts'
+
+type Panel = 'edit' | 'reset' | 'copy' | 'delete' | null
+
+/** /admin/companies/:id — one company's usage, settings and every admin action. */
+export function AdminCompanyDetailPage() {
+  const { id = '' } = useParams()
+  const detail = useCompanyDetail(id)
+
+  return (
+    <div className="animate-page flex flex-col gap-6">
+      <Link
+        to="/admin/companies"
+        className="inline-flex items-center gap-1 self-start text-sm font-semibold text-secondary hover:text-base-content transition-colors"
+      >
+        <ChevronLeft size={16} /> All companies
+      </Link>
+      {detail.data ? (
+        <CompanyView company={detail.data} />
+      ) : detail.isError ? (
+        <div className="panel">
+          {apiStatus(detail.error) === 404 ? (
+            <EmptyState
+              title="Company not found"
+              subtitle="It may have been deleted."
+              action={<Link to="/admin/companies" className="btn btn-secondary-line">Back to companies</Link>}
+            />
+          ) : (
+            <LoadError error={detail.error} what="this company" onRetry={() => detail.refetch()} />
+          )}
+        </div>
+      ) : (
+        <DetailSkeleton />
+      )}
+    </div>
+  )
+}
+
+function CompanyView({ company: c }: { company: CompanyDetail }) {
+  const navigate = useNavigate()
+  const confirm = useConfirm()
+  const suspend = useSetSuspended(c.id)
+  const impersonate = useImpersonate(c.id)
+  const del = useDeleteCompany()
+  const [panel, setPanel] = useState<Panel>(null)
+  const [credentials, setCredentials] = useState<CompanyCredentials | null>(null)
+  const close = () => setPanel(null)
+
+  const m = (n: number) => inCurrency(c.currencyCode, () => moneyCompact(n, c.currencySymbol))
+  const mFull = (n: number) => inCurrency(c.currencyCode, () => money(n, c.currencySymbol))
+
+  const chart = c.monthly.map((x) => ({
+    monthName: `${MONTHS[x.month - 1]} ${x.year}`,
+    total: x.total,
+    transactions: x.count,
+  }))
+  const year12 = c.monthly.reduce((a, x) => a + x.total, 0)
+
+  const onImpersonate = async () => {
+    try {
+      const r = await impersonate.mutateAsync()
+      setToken(r.token)
+      setImpersonation({ companyId: c.id, companyName: r.company.name })
+      // Full navigation so the company app boots fresh with the tenant token.
+      location.href = '/'
+    } catch (e) {
+      notify.fromError(e)
+    }
+  }
+
+  const onToggleSuspend = async () => {
+    const suspending = !c.isSuspended
+    const ok = await confirm(
+      suspending
+        ? {
+            title: `Suspend ${c.name}?`,
+            message: 'They cannot sign in or use the app until unsuspended. Open sessions stop working too. No data is removed.',
+            confirmLabel: 'Suspend',
+            danger: true,
+          }
+        : {
+            title: `Unsuspend ${c.name}?`,
+            message: 'They can sign in and use the app again.',
+            confirmLabel: 'Unsuspend',
+          },
+    )
+    if (!ok) return
+    try {
+      await suspend.mutateAsync(suspending)
+      notify.success(suspending ? `${c.name} suspended` : `${c.name} is active again`)
+    } catch (e) {
+      notify.fromError(e)
+    }
+  }
+
+  const onDelete = async () => {
+    try {
+      await del.mutateAsync(c.id)
+      notify.success(`${c.name} deleted`)
+      navigate('/admin/companies', { replace: true })
+    } catch (e) {
+      notify.fromError(e)
+      close()
+    }
+  }
+
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <div className="section-header mb-1">Company</div>
+          <h1 className="large-title truncate" title={c.name}>{c.name}</h1>
+          <p className="subhead text-secondary mt-1 flex items-center gap-2">
+            <span className="truncate">@{c.slug}</span>
+            <StatusPill suspended={c.isSuspended} />
+          </p>
+        </div>
+      </header>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 stagger">
+        <StatTile size="sm" label="Sales total" value={m(c.salesTotal)} tip={mFull(c.salesTotal)} invert />
+        <StatTile size="sm" label="Outstanding" value={m(c.outstanding)} tip={mFull(c.outstanding)} />
+        <StatTile size="sm" label="Sales" value={num(c.sales)} hint="invoices" />
+        <StatTile size="sm" label="Customers" value={num(c.customers)} hint="on file" />
+        <StatTile size="sm" label="Last sale" value={c.lastSaleAt ? dayMonth(c.lastSaleAt) : '—'} hint={c.lastSaleAt ? shortDate(c.lastSaleAt) : 'no sales yet'} />
+        <StatTile size="sm" label="Last login" value={c.lastLoginAt ? dayMonth(c.lastLoginAt) : 'Never'} hint={c.lastLoginAt ? dateTime(c.lastLoginAt) : 'not signed in yet'} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <div className="lg:col-span-2 flex flex-col gap-4 min-w-0">
+          {/* 12-month chart */}
+          <div className="panel p-6 flex flex-col gap-5">
+            <div className="min-w-0">
+              <h2 className="title-2">Last 12 months</h2>
+              <p className="subhead text-secondary mt-1">
+                <span className="tabular text-base-content">{mFull(year12)}</span> ·{' '}
+                <span className="tabular">{num(c.monthly.reduce((a, x) => a + x.count, 0))}</span> sales
+              </p>
+            </div>
+            <MonthBarChart data={chart} selected={-1} onSelect={() => {}} height={180} />
+          </div>
+
+          {/* Recent sales (read-only: admins do not edit company data here) */}
+          <div className="panel overflow-hidden">
+            <div className="flex items-center px-6 h-16">
+              <h2 className="title-2">Recent sales</h2>
+            </div>
+            {c.recentSales.length === 0 ? (
+              <EmptyState title="No sales yet" subtitle="This company has not recorded a sale." />
+            ) : (
+              <>
+                <ul className="md:hidden">
+                  {c.recentSales.map((s, i) => (
+                    <li key={`${s.invoiceNumber}-${i}`} className="flex items-center gap-3 px-4 py-3.5 border-t border-base-200">
+                      <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                        <span className="font-medium truncate" title={s.customerName}>{s.customerName}</span>
+                        <span className="footnote text-secondary truncate tabular">
+                          {s.invoiceNumber} · {shortDate(s.date)}
+                        </span>
+                      </span>
+                      <span className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="tabular font-semibold" title={mFull(s.amount)}>{m(s.amount)}</span>
+                        <PaymentBadge status={s.paymentStatus} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden md:block">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Customer</th>
+                        <th>Invoice #</th>
+                        <th className="text-right">Amount</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.recentSales.map((s, i) => (
+                        <tr key={`${s.invoiceNumber}-${i}`}>
+                          <td className="text-secondary whitespace-nowrap tabular">{shortDate(s.date)}</td>
+                          <td className="font-medium max-w-[240px] truncate" title={s.customerName}>{s.customerName}</td>
+                          <td className="tabular text-secondary whitespace-nowrap">{s.invoiceNumber}</td>
+                          <td className="text-right tabular font-semibold whitespace-nowrap" title={mFull(s.amount)}>{m(s.amount)}</td>
+                          <td><PaymentBadge status={s.paymentStatus} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 min-w-0">
+          {/* Actions */}
+          <div className="panel p-5 flex flex-col gap-3">
+            <span className="section-header">Actions</span>
+            <ActionRow
+              title="Open as company"
+              text={c.isSuspended ? 'Unsuspend the company first.' : 'Use the app as this company for up to an hour.'}
+            >
+              <Button size="sm" onClick={onImpersonate} loading={impersonate.isPending} disabled={c.isSuspended}>
+                Open
+              </Button>
+            </ActionRow>
+            <ActionRow title="Reset password" text="Set or generate a new sign-in password.">
+              <Button size="sm" variant="secondary" onClick={() => setPanel('reset')}>Reset</Button>
+            </ActionRow>
+            <ActionRow title="Copy customers" text="Bring in another company's customer list.">
+              <Button size="sm" variant="secondary" onClick={() => setPanel('copy')}>Copy</Button>
+            </ActionRow>
+            <ActionRow
+              title={c.isSuspended ? 'Unsuspend' : 'Suspend'}
+              text={c.isSuspended ? 'Let the company sign in again.' : 'Block sign-in and API access.'}
+            >
+              <Button size="sm" variant={c.isSuspended ? 'secondary' : 'danger'} onClick={onToggleSuspend} loading={suspend.isPending}>
+                {c.isSuspended ? 'Unsuspend' : 'Suspend'}
+              </Button>
+            </ActionRow>
+            <ActionRow title="Delete company" text="Removes the company, its customers and sales.">
+              <Button size="sm" variant="danger" onClick={() => setPanel('delete')}>Delete</Button>
+            </ActionRow>
+          </div>
+
+          {/* Settings */}
+          <div className="panel p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <span className="section-header">Settings</span>
+              <Button size="sm" variant="ghost" onClick={() => setPanel('edit')}><Pencil size={15} /> Edit</Button>
+            </div>
+            <dl className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] gap-x-3 gap-y-2.5 subhead">
+              <Field label="Name">{c.name}</Field>
+              <Field label="Handle">@{c.slug}</Field>
+              <Field label="Theme colour">
+                <span className="inline-flex items-center gap-2">
+                  <span aria-hidden="true" className="w-4 h-4 rounded border border-base-300 shrink-0" style={{ background: c.themeColor }} />
+                  <span className="mono">{c.themeColor}</span>
+                </span>
+              </Field>
+              <Field label="Currency"><span className="mono">{c.currencyCode}</span> · {c.currencySymbol}</Field>
+              <Field label="Tax ID label">{c.taxIdLabel}</Field>
+              <Field label="Invoice prefix"><span className="mono">{c.invoicePrefix}</span></Field>
+              <Field label="Address">{c.address || '—'}</Field>
+              <Field label="Phone"><span className="tabular">{c.phone || '—'}</span></Field>
+              <Field label="City">{c.city || '—'}</Field>
+              <Field label="Created"><span className="tabular">{shortDate(c.createdAt)}</span></Field>
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      {panel === 'edit' && <CompanyEditSheet company={c} onClose={close} />}
+      {panel === 'reset' && <ResetPasswordSheet company={c} onClose={close} onDone={setCredentials} />}
+      {panel === 'copy' && <CopyCustomersSheet company={c} onClose={close} />}
+      {panel === 'delete' && (
+        <TypeToConfirmDialog
+          title={`Delete ${c.name}?`}
+          message="This permanently removes the company with all its customers and sales. It cannot be undone."
+          phrase={c.slug}
+          confirmLabel="Delete company"
+          loading={del.isPending}
+          onConfirm={onDelete}
+          onCancel={close}
+        />
+      )}
+      {credentials && <CredentialsModal data={credentials} onClose={() => setCredentials(null)} />}
+    </>
+  )
+}
+
+function ActionRow({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 min-h-[52px] border-t border-base-200 pt-3 first-of-type:border-0 first-of-type:pt-0">
+      <div className="flex-1 min-w-0">
+        <div className="font-semibold text-[0.92rem]">{title}</div>
+        <div className="footnote text-secondary">{text}</div>
+      </div>
+      <div className="shrink-0 w-28 flex justify-end">{children}</div>
+    </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-secondary">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
+  )
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading company">
+      <div className="flex flex-col gap-2">
+        <div className="skeleton h-3 w-20" />
+        <div className="skeleton h-9 w-64" />
+        <div className="skeleton h-4 w-40" />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        {Array.from({ length: 6 }).map((_, i) => <div key={i} className="panel h-[92px] skeleton" />)}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 panel h-[320px] skeleton" />
+        <div className="panel h-[320px] skeleton" />
+      </div>
+    </div>
+  )
+}

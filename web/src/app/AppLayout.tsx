@@ -2,6 +2,8 @@ import { LayoutDashboard, LogOut, Moon, Receipt, Settings, Sun, Users, Wallet } 
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { endImpersonation } from '../lib/api'
+import { getImpersonation } from '../lib/impersonation'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { useThemeMode } from '../theme/ThemeModeProvider'
 
@@ -18,6 +20,10 @@ export function AppLayout() {
   const { mode, toggle } = useThemeMode()
   const isDark = mode === 'dark'
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // Read synchronously so the banner's height is there from the first paint.
+  const [impersonation] = useState(getImpersonation)
+  // Signing out of an admin "open as" session returns to the admin panel.
+  const signOut = impersonation ? endImpersonation : logout
   const initial = company?.name?.[0]?.toUpperCase() ?? '·'
 
   const sidebar = (
@@ -76,7 +82,7 @@ export function AppLayout() {
           {isDark ? <Sun size={19} /> : <Moon size={19} />}
         </button>
         <button
-          onClick={logout}
+          onClick={signOut}
           aria-label="Sign out"
           data-tip="Sign out"
           className="tooltip tooltip-top flex-1 grid place-items-center h-10 rounded-lg text-[#B9C3BD] hover:bg-white/[0.06] hover:text-white transition-colors"
@@ -97,19 +103,36 @@ export function AppLayout() {
         onChange={(e) => setDrawerOpen(e.target.checked)}
       />
       <div className="drawer-content flex flex-col min-h-screen">
-        {/* Mobile top bar */}
-        <div className="lg:hidden sticky top-0 z-30 h-14 flex items-center gap-2 px-4 bg-base-100/90 backdrop-blur border-b border-base-300">
-          <span className="grid place-items-center w-8 h-8 rounded-lg bg-primary text-primary-content font-extrabold text-sm shrink-0"
-            style={{ fontFamily: 'var(--font-display)' }}>
-            {initial}
-          </span>
-          <span className="font-bold flex-1 truncate" style={{ fontFamily: 'var(--font-display)' }}>
-            {company?.name ?? 'DistroLedger'}
-          </span>
-          <ThemeToggle compact />
-          <button className="btn btn-ghost btn-sm btn-circle" onClick={logout} aria-label="Sign out">
-            <LogOut size={18} />
-          </button>
+        <div className="sticky top-0 z-30">
+          {impersonation && (
+            <div
+              role="status"
+              className="h-9 flex items-center justify-center gap-2 px-4 text-[0.82rem] border-b border-base-300"
+              style={{ background: 'color-mix(in oklab, var(--color-warning) 22%, var(--color-base-100))' }}
+            >
+              <span className="truncate min-w-0">
+                Viewing as <b>{impersonation.companyName}</b> (admin)
+              </span>
+              <span aria-hidden="true">·</span>
+              <button type="button" onClick={endImpersonation} className="font-semibold underline underline-offset-4 shrink-0">
+                Return to admin
+              </button>
+            </div>
+          )}
+          {/* Mobile top bar */}
+          <div className="lg:hidden h-14 flex items-center gap-2 px-4 bg-base-100/90 backdrop-blur border-b border-base-300">
+            <span className="grid place-items-center w-8 h-8 rounded-lg bg-primary text-primary-content font-extrabold text-sm shrink-0"
+              style={{ fontFamily: 'var(--font-display)' }}>
+              {initial}
+            </span>
+            <span className="font-bold flex-1 truncate" style={{ fontFamily: 'var(--font-display)' }}>
+              {company?.name ?? 'DistroLedger'}
+            </span>
+            <ThemeToggle compact />
+            <button className="btn btn-ghost btn-sm btn-circle" onClick={signOut} aria-label="Sign out">
+              <LogOut size={18} />
+            </button>
+          </div>
         </div>
 
         <main className="flex-1 w-full">

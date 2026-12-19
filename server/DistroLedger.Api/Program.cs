@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using DistroLedger.Api;
 using DistroLedger.Api.Auth;
 using DistroLedger.Api.Endpoints;
@@ -9,6 +10,14 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+
+// One-off CLI: `dotnet run -- hash-password <password>` prints a PasswordHasher hash (for seeding a
+// PlatformAdmins row by hand) and exits before the web host is built.
+if (args is ["hash-password", var plain])
+{
+    Console.WriteLine(new PasswordHasher().Hash(plain));
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -53,7 +62,9 @@ if (!isTesting)
         var effectiveConn = string.IsNullOrWhiteSpace(connectionString)
             ? "Host=localhost;Database=distroledger;Username=postgres;Password=postgres"
             : connectionString;
-        builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(effectiveConn));
+        // The interceptor stamps app.actor on every connection for the DB audit trail.
+        builder.Services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(effectiveConn)
+            .AddInterceptors(sp.GetRequiredService<AuditActorInterceptor>()));
     }
 }
 
@@ -63,6 +74,10 @@ builder.Services.AddScoped<ITenantProvider, TenantProvider>();
 builder.Services.AddScoped<InvoiceNumberService>();
 builder.Services.AddSingleton<PasswordHasher>();
 builder.Services.AddSingleton<TokenService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<TenantAuthCache>();
+builder.Services.AddSingleton<LoginLockout>();
+builder.Services.AddSingleton<AuditActorInterceptor>();
 builder.Services.AddValidatorsFromAssemblyContaining<OnboardingRequestValidator>();
 
 // ---- Auth ----
@@ -82,6 +97,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization(o =>
     o.AddPolicy(AuthClaims.AdminPolicy, p => p.RequireClaim(AuthClaims.IsAdmin, "true")));
+
+// ---- Rate limiting: login endpoints (company + admin) ----
+// Coarse flood brake: fixed window per client IP (RateLimiting:LoginPermitLimit, default 60/min).
+// The real protection is per-account lockout (LoginLockout). Tests raise this limit because all
+// test clients share one in-process "IP".
+var loginPermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 60);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(LoginRateLimit.PolicyName, context =>
+        RateLimitPartition.GetFixedWindowLimiter(LoginRateLimit.ClientKey(context), _ =>
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = loginPermitLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+});
 
 // ---- CORS ----
 var origins = (builder.Configuration["AllowedOrigins"] ?? "http://localhost:5173")
@@ -115,7 +148,9 @@ if (!isTesting)
 
 app.UseCors("web");
 app.UseAuthentication();
+app.UseTenantTokenCheck();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapOpenApi();
 app.MapGet("/", () => Results.Ok(new { service = "DistroLedger API", status = "ok" }));

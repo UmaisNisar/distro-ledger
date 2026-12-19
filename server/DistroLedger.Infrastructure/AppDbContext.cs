@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<InvoiceCounter> InvoiceCounters => Set<InvoiceCounter>();
+    public DbSet<PlatformAdmin> PlatformAdmins => Set<PlatformAdmin>();
 
     /// <summary>Current tenant id used by the global query filters.</summary>
     public Guid CurrentTenantId => _tenantProvider.TenantId ?? Guid.Empty;
@@ -37,6 +38,18 @@ public class AppDbContext : DbContext
             e.Property(x => x.CurrencySymbol).HasMaxLength(8);
             e.Property(x => x.TaxIdLabel).HasMaxLength(40);
             e.Property(x => x.InvoicePrefix).HasMaxLength(16);
+            // now() backfills existing rows when the column is added.
+            e.Property(x => x.PasswordChangedAt).HasDefaultValueSql("now()");
+        });
+
+        // Platform admins are not tenant-scoped (no query filter).
+        b.Entity<PlatformAdmin>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Username).IsRequired().HasMaxLength(80);
+            e.HasIndex(x => x.Username).IsUnique();
+            e.Property(x => x.PasswordHash).IsRequired();
+            e.Property(x => x.PasswordChangedAt).HasDefaultValueSql("now()");
         });
 
         b.Entity<Customer>(e =>

@@ -40,6 +40,15 @@ public class Tenant
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>Suspended companies cannot log in and their existing tokens are rejected.</summary>
+    public bool IsSuspended { get; set; }
+
+    /// <summary>Set on every password change; tokens issued before it are rejected.</summary>
+    public DateTime PasswordChangedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Last successful company login (impersonation does not count).</summary>
+    public DateTime? LastLoginAt { get; set; }
+
     public ICollection<Customer> Customers { get; set; } = new List<Customer>();
     public ICollection<Sale> Sales { get; set; } = new List<Sale>();
 }

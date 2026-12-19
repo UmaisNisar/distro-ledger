@@ -23,6 +23,9 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Secret", "integration-test-secret-key-long-enough-for-hmac256!!");
         builder.UseSetting("Admin:Username", "admin");
         builder.UseSetting("Admin:Password", AdminPassword);
+        // Every test client shares one in-process "IP", so the 10/min login limit would trip
+        // across a test class. Raise it here; LoginRateLimitTests lowers it to prove it works.
+        builder.UseSetting("RateLimiting:LoginPermitLimit", "10000");
 
         builder.ConfigureServices(services =>
         {

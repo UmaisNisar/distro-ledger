@@ -1,134 +1,96 @@
-import { Building2, KeyRound, LogOut, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
-import { useAdmin } from '../../auth/AdminContext'
-import { useConfirm } from '../../components/ConfirmProvider'
-import { ThemeToggle } from '../../components/ThemeToggle'
-import { Button, EmptyState, SkeletonRows } from '../../components/ui'
-import { useCompanies, useDeleteCompany, useResetPassword } from '../../lib/adminQueries'
-import { money, shortDate } from '../../lib/format'
-import { notify } from '../../lib/toast'
-import type { CompanyAdmin, CompanyCredentials } from '../../lib/types'
-import { CreateCompanyForm } from './CreateCompanyForm'
-import { CredentialsModal } from './CredentialsModal'
+import { useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Page } from '../../components/Page'
+import { EmptyState, LinkAction, StatTile } from '../../components/ui'
+import { useAdminStats, useCompanies } from '../../lib/adminQueries'
+import { compactAmount, inCurrency, moneyCompact, num } from '../../lib/format'
+import { LoadError, StatusPill } from './parts'
 
+const TOP = 6
+
+/** /admin — platform-wide totals and the busiest companies. */
 export function AdminDashboard() {
-  const { username, logout } = useAdmin()
-  const { data, isLoading } = useCompanies()
-  const reset = useResetPassword()
-  const del = useDeleteCompany()
-  const confirm = useConfirm()
-  const [createOpen, setCreateOpen] = useState(false)
-  const [credentials, setCredentials] = useState<CompanyCredentials | null>(null)
+  const navigate = useNavigate()
+  const stats = useAdminStats()
+  const companies = useCompanies()
+  const s = stats.data
 
-  const onReset = async (c: CompanyAdmin) => {
-    const ok = await confirm({
-      title: `Reset password for ${c.name}?`,
-      message: 'Their current password stops working and a new one is generated.',
-      confirmLabel: 'Reset password',
-    })
-    if (!ok) return
-    try {
-      setCredentials(await reset.mutateAsync(c.id))
-      notify.success('New password generated')
-    } catch (e) {
-      notify.fromError(e)
-    }
-  }
+  const top = useMemo(
+    () => [...(companies.data ?? [])].sort((a, b) => b.salesTotal - a.salesTotal).slice(0, TOP),
+    [companies.data],
+  )
 
-  const onDelete = async (c: CompanyAdmin) => {
-    const ok = await confirm({
-      title: `Delete ${c.name}?`,
-      message: 'This permanently removes the company and all its customers and sales.',
-      confirmLabel: 'Delete',
-      danger: true,
-    })
-    if (!ok) return
-    try {
-      await del.mutateAsync(c.id)
-      notify.success(`${c.name} deleted`)
-    } catch (e) {
-      notify.fromError(e)
-    }
-  }
+  // Totals add up every company's amounts, whatever its currency, so they carry no symbol.
+  const mixed = 'All currencies combined'
 
   return (
-    <div className="min-h-screen bg-base-200">
-      <header className="sticky top-0 z-20 h-16 bg-base-100 border-b border-base-300 flex items-center gap-3 px-4 sm:px-8">
-        <span className="grid place-items-center w-9 h-9 rounded-xl bg-primary text-primary-content font-extrabold">D</span>
-        <div className="flex-1">
-          <div className="font-bold tracking-tight leading-tight">Admin Console</div>
-          <div className="footnote text-secondary">Signed in as {username}</div>
-        </div>
-        <ThemeToggle compact />
-        <Button variant="ghost" onClick={logout}><LogOut size={18} /> Sign out</Button>
-      </header>
-
-      <main className="mx-auto w-full max-w-[1200px] px-4 sm:px-8 py-8 animate-page">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div>
-            <h1 className="large-title">Companies</h1>
-            <p className="subhead text-secondary mt-0.5">{data ? `${data.length} account${data.length === 1 ? '' : 's'}` : 'Manage company accounts'}</p>
+    <Page eyebrow="Platform" title="Overview">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 stagger">
+        {stats.isError ? (
+          <div className="panel col-span-full">
+            <LoadError error={stats.error} what="platform totals" onRetry={() => stats.refetch()} />
           </div>
-          <Button onClick={() => setCreateOpen(true)}><Plus size={18} /> New company</Button>
-        </div>
-
-        {isLoading ? (
-          <SkeletonRows count={5} />
-        ) : data && data.length > 0 ? (
-          <div className="panel overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Company</th>
-                    <th className="text-right">Customers</th>
-                    <th className="text-right">Sales</th>
-                    <th className="text-right">Total</th>
-                    <th>Created</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((c) => (
-                    <tr key={c.id} className="hover:bg-base-200 transition-colors">
-                      <td>
-                        <div className="font-semibold">{c.name}</div>
-                        <div className="footnote text-secondary">@{c.slug}</div>
-                      </td>
-                      <td className="text-right tabular">{c.customerCount}</td>
-                      <td className="text-right tabular">{c.saleCount}</td>
-                      <td className="text-right tabular font-semibold">{money(c.totalSales, c.currencySymbol)}</td>
-                      <td className="text-secondary whitespace-nowrap">{shortDate(c.createdAt)}</td>
-                      <td>
-                        <div className="flex items-center justify-end gap-1">
-                          <button className="btn btn-ghost btn-sm gap-1" onClick={() => onReset(c)}>
-                            <KeyRound size={15} /> Reset
-                          </button>
-                          <button className="btn btn-ghost btn-sm btn-square text-error tooltip tooltip-left" data-tip="Delete company" onClick={() => onDelete(c)} aria-label="Delete">
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        ) : !s ? (
+          Array.from({ length: 8 }).map((_, i) => <div key={i} className="panel h-[104px] skeleton" />)
         ) : (
-          <div className="panel">
-            <EmptyState
-              icon={Building2}
-              title="No companies yet"
-              subtitle="Create your first company account and hand the credentials to the owner."
-              action={<Button onClick={() => setCreateOpen(true)}><Plus size={18} /> Create company</Button>}
-            />
-          </div>
+          <>
+            <StatTile label="Companies" value={num(s.companies)} hint={`${num(s.activeCompanies)} active`} invert onClick={() => navigate('/admin/companies')} tip="Company accounts on the platform" />
+            <StatTile label="Suspended" value={num(s.suspendedCompanies)} hint="cannot sign in" tip="Suspended companies cannot sign in or use the API" />
+            <StatTile label="New (30 days)" value={num(s.newCompanies30d)} hint="companies created" tip="Companies created in the last 30 days" />
+            <StatTile label="Customers" value={num(s.customers)} hint="across all companies" />
+            <StatTile label="Sales" value={num(s.sales)} hint="invoices recorded" />
+            <StatTile label="Sales total" value={compactAmount(s.salesTotal)} hint={mixed} tip={mixed} />
+            <StatTile label="Outstanding" value={compactAmount(s.outstandingTotal)} hint={mixed} tip={mixed} />
+            <StatTile label="Last 30 days" value={compactAmount(s.salesTotal30d)} hint={`${num(s.sales30d)} sales`} tip={`Sales dated in the last 30 days. ${mixed}.`} />
+          </>
         )}
-      </main>
+      </div>
 
-      {createOpen && <CreateCompanyForm open={createOpen} onClose={() => setCreateOpen(false)} onCreated={setCredentials} />}
-      {credentials && <CredentialsModal data={credentials} onClose={() => setCredentials(null)} />}
-    </div>
+      <div className="panel overflow-hidden">
+        <div className="flex items-center justify-between px-6 h-16">
+          <h2 className="title-2">Top companies</h2>
+          <LinkAction onClick={() => navigate('/admin/companies')}>All companies</LinkAction>
+        </div>
+        <div className="min-h-[200px]">
+          {companies.isError ? (
+            <LoadError error={companies.error} what="companies" onRetry={() => companies.refetch()} />
+          ) : companies.isLoading ? (
+            <div className="flex flex-col">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-3 px-6 h-[60px] border-t border-base-200">
+                  <div className="skeleton h-4 w-1/3" />
+                  <div className="skeleton h-4 w-24 ml-auto" />
+                </div>
+              ))}
+            </div>
+          ) : top.length === 0 ? (
+            <EmptyState title="No companies yet" subtitle="Create the first company from the Companies page." />
+          ) : (
+            <ul>
+              {top.map((c) => (
+                <li key={c.id} className="border-t border-base-200">
+                  <button
+                    onClick={() => navigate(`/admin/companies/${c.id}`)}
+                    className="w-full flex items-center gap-3 px-6 h-[60px] text-left hover:bg-base-200 transition-colors"
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-medium truncate" title={c.name}>{c.name}</span>
+                      <span className="block footnote text-secondary truncate">@{c.slug}</span>
+                    </span>
+                    <span className="hidden sm:inline"><StatusPill suspended={c.isSuspended} /></span>
+                    <span className="flex flex-col items-end shrink-0 w-32">
+                      <span className="tabular font-semibold">
+                        {inCurrency(c.currencyCode, () => moneyCompact(c.salesTotal, c.currencySymbol))}
+                      </span>
+                      <span className="footnote text-secondary tabular">{num(c.sales)} sales</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Page>
   )
 }

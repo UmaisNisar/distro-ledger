@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router-dom'
 import { z } from 'zod'
@@ -7,7 +8,7 @@ import { useAdmin } from '../../auth/AdminContext'
 import { PasswordField, TextField } from '../../components/fields'
 import { ThemeToggle } from '../../components/ThemeToggle'
 import { Button } from '../../components/ui'
-import { notify } from '../../lib/toast'
+import { apiErrorMessage, apiStatus } from '../../lib/api'
 
 const schema = z.object({
   username: z.string().min(1, 'Required'),
@@ -24,12 +25,24 @@ export function AdminLoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<Form>({ resolver: zodResolver(schema) })
 
+  const [error, setError] = useState<string | null>(null)
+
   const onSubmit = handleSubmit(async (data) => {
+    setError(null)
     try {
       await login(data.username.trim(), data.password)
       navigate('/admin')
     } catch (e) {
-      notify.fromError(e, 'Incorrect admin credentials.')
+      const status = apiStatus(e)
+      setError(
+        status === 429
+          ? 'Too many attempts, wait a minute.'
+          : status === 401
+            ? 'Incorrect admin credentials.'
+            : status === 503
+              ? 'Admin access is not configured on the server.'
+              : apiErrorMessage(e, 'Could not sign in. Try again.'),
+      )
     }
   })
 
@@ -48,6 +61,10 @@ export function AdminLoginPage() {
           <form onSubmit={onSubmit} className="flex flex-col gap-1">
             <TextField label="Username" required autoCapitalize="none" autoComplete="username" error={errors.username?.message} {...register('username')} />
             <PasswordField label="Password" required autoComplete="current-password" error={errors.password?.message} {...register('password')} />
+            {/* Reserved line so an error never pushes the button down */}
+            <div className="min-h-[20px] text-sm leading-tight" role="alert" aria-live="polite">
+              {error && <span className="text-error">{error}</span>}
+            </div>
             <Button type="submit" block loading={isSubmitting} className="mt-2">Sign in</Button>
           </form>
         </div>

@@ -5,17 +5,18 @@ import { SelectField, TextField } from '../../components/fields'
 import { Sheet } from '../../components/Sheet'
 import { Button } from '../../components/ui'
 import { useCreateCompany } from '../../lib/adminQueries'
+import { apiErrorMessage, apiFieldErrors, apiStatus } from '../../lib/api'
 import { notify } from '../../lib/toast'
 import type { CompanyCredentials } from '../../lib/types'
 
 const schema = z.object({
-  name: z.string().min(1, 'Company name is required'),
-  slug: z.string().min(1, 'Handle is required').regex(/^[a-z0-9-]+$/, 'Lowercase, numbers, hyphens only'),
-  password: z.string().optional(),
-  currencyCode: z.string().min(1),
-  currencySymbol: z.string().min(1),
-  taxIdLabel: z.string().min(1),
-  invoicePrefix: z.string().min(1),
+  name: z.string().trim().min(1, 'Company name is required').max(200, 'At most 200 characters'),
+  slug: z.string().min(1, 'Handle is required').max(80, 'At most 80 characters').regex(/^[a-z0-9-]+$/, 'Lowercase, numbers, hyphens only'),
+  password: z.string().refine((v) => v === '' || v.length >= 8, 'At least 8 characters, or leave blank'),
+  currencyCode: z.string().min(1, 'Required').max(8, 'At most 8 characters'),
+  currencySymbol: z.string().min(1, 'Required').max(8, 'At most 8 characters'),
+  taxIdLabel: z.string().min(1, 'Required').max(40, 'At most 40 characters'),
+  invoicePrefix: z.string().min(1, 'Required').max(16, 'At most 16 characters'),
 })
 type Form = z.infer<typeof schema>
 
@@ -35,6 +36,7 @@ export function CreateCompanyForm({
     register,
     handleSubmit,
     setValue,
+    setError,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<Form>({
@@ -49,7 +51,14 @@ export function CreateCompanyForm({
       onCreated(result)
       onClose()
     } catch (e) {
-      notify.fromError(e)
+      if (apiStatus(e) === 409) {
+        setError('slug', { message: apiErrorMessage(e, 'That company handle is already taken.') })
+        return
+      }
+      const fields = apiFieldErrors(e)
+      const known = (Object.keys(fields) as (keyof Form)[]).filter((k) => k in schema.shape)
+      known.forEach((k) => setError(k, { message: fields[k] }))
+      if (known.length === 0) notify.fromError(e)
     }
   })
 
@@ -76,6 +85,7 @@ export function CreateCompanyForm({
       <TextField
         label="Password (leave blank to auto-generate)"
         placeholder="Auto-generate"
+        autoComplete="off"
         error={errors.password?.message}
         {...register('password')}
       />

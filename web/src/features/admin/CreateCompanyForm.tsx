@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useId, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { SelectField, TextField } from '../../components/fields'
@@ -44,6 +45,11 @@ export function CreateCompanyForm({
     defaultValues: { currencyCode: 'PKR', currencySymbol: 'Rs', taxIdLabel: 'NTN #', invoicePrefix: 'INV', password: '' },
   })
 
+  const formId = useId()
+  // The handle follows the name only until someone types in the handle field themselves
+  // (clearing it hands control back to the name).
+  const slugEdited = useRef(false)
+
   const onSubmit = handleSubmit(async (data) => {
     try {
       const result = await create.mutateAsync({ ...data, password: data.password || null })
@@ -67,44 +73,59 @@ export function CreateCompanyForm({
       open={open}
       onClose={onClose}
       title="New company"
-      footer={<Button block onClick={onSubmit} loading={isSubmitting}>Create company</Button>}
+      footer={<Button block type="submit" form={formId} loading={isSubmitting}>Create company</Button>}
     >
-      <TextField
-        label="Company name"
-        required
-        placeholder="Salah Traders"
-        error={errors.name?.message}
-        {...register('name', {
-          onChange: (e) => {
-            const slug = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-            setValue('slug', slug, { shouldValidate: true })
-          },
-        })}
-      />
-      <TextField label="Handle (used to sign in)" required placeholder="salah-traders" autoCapitalize="none" error={errors.slug?.message} {...register('slug')} />
-      <TextField
-        label="Password (leave blank to auto-generate)"
-        placeholder="Auto-generate"
-        autoComplete="off"
-        error={errors.password?.message}
-        {...register('password')}
-      />
-      <SelectField
-        label="Currency"
-        value={watch('currencyCode')}
-        onChange={(v) => {
-          setValue('currencyCode', v, { shouldValidate: true })
-          const sym = CURRENCY[v]
-          if (sym) setValue('currencySymbol', sym, { shouldValidate: true })
-        }}
-        options={Object.keys(CURRENCY).map((c) => ({ value: c, label: c }))}
-        error={errors.currencyCode?.message}
-      />
-      <div className="grid grid-cols-2 gap-2">
-        <TextField label="Currency symbol" error={errors.currencySymbol?.message} {...register('currencySymbol')} />
-        <TextField label="Invoice prefix" error={errors.invoicePrefix?.message} {...register('invoicePrefix')} />
-      </div>
-      <TextField label="Tax ID label" error={errors.taxIdLabel?.message} {...register('taxIdLabel')} />
+      {/* A real form so Enter in any field submits; the footer button submits it via form=. */}
+      <form id={formId} onSubmit={onSubmit} noValidate className="flex flex-col gap-1">
+        <TextField
+          label="Company name"
+          required
+          placeholder="Northwind Traders"
+          error={errors.name?.message}
+          {...register('name', {
+            onChange: (e) => {
+              if (slugEdited.current) return
+              const slug = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+              setValue('slug', slug, { shouldValidate: true })
+            },
+          })}
+        />
+        <TextField
+          label="Handle (used to sign in)"
+          required
+          placeholder="northwind-traders"
+          autoCapitalize="none"
+          error={errors.slug?.message}
+          {...register('slug', {
+            onChange: (e) => {
+              slugEdited.current = e.target.value !== ''
+            },
+          })}
+        />
+        <TextField
+          label="Password (leave blank to auto-generate)"
+          placeholder="Auto-generate"
+          autoComplete="off"
+          error={errors.password?.message}
+          {...register('password')}
+        />
+        <SelectField
+          label="Currency"
+          value={watch('currencyCode')}
+          onChange={(v) => {
+            setValue('currencyCode', v, { shouldValidate: true })
+            const sym = CURRENCY[v]
+            if (sym) setValue('currencySymbol', sym, { shouldValidate: true })
+          }}
+          options={Object.keys(CURRENCY).map((c) => ({ value: c, label: c }))}
+          error={errors.currencyCode?.message}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <TextField label="Currency symbol" error={errors.currencySymbol?.message} {...register('currencySymbol')} />
+          <TextField label="Invoice prefix" error={errors.invoicePrefix?.message} {...register('invoicePrefix')} />
+        </div>
+        <TextField label="Tax ID label" error={errors.taxIdLabel?.message} {...register('taxIdLabel')} />
+      </form>
     </Sheet>
   )
 }

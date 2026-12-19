@@ -132,7 +132,8 @@ public record ReceivableCustomer(
 public record ReceivablesDto(decimal TotalOutstanding, IReadOnlyList<ReceivableCustomer> Customers);
 
 // ---------- Import ----------
-public record ImportResult(int Imported, int Skipped, IReadOnlyList<string> Errors);
+/// <summary>Errors are skipped rows; warnings are imported rows worth a look (e.g. no date given).</summary>
+public record ImportResult(int Imported, int Skipped, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings);
 
 // ---------- Admin (platform owner) ----------
 public record AdminLoginRequest(string Username, string Password);

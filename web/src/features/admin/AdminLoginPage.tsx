@@ -11,8 +11,8 @@ import { Button } from '../../components/ui'
 import { apiErrorMessage, apiStatus } from '../../lib/api'
 
 const schema = z.object({
-  username: z.string().min(1, 'Required'),
-  password: z.string().min(1, 'Required'),
+  username: z.string().trim().min(1, 'Enter your username'),
+  password: z.string().min(1, 'Enter your password'),
 })
 type Form = z.infer<typeof schema>
 
@@ -58,7 +58,7 @@ export function AdminLoginPage() {
           <h1 className="large-title mt-1">Console</h1>
         </div>
         <div className="panel p-6 animate-page">
-          <form onSubmit={onSubmit} className="flex flex-col gap-1">
+          <form onSubmit={onSubmit} className="flex flex-col gap-1" noValidate>
             <TextField label="Username" required autoCapitalize="none" autoComplete="username" error={errors.username?.message} {...register('username')} />
             <PasswordField label="Password" required autoComplete="current-password" error={errors.password?.message} {...register('password')} />
             {/* Reserved line so an error never pushes the button down */}

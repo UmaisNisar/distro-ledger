@@ -80,7 +80,7 @@
 :root {
   --font-app: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
     Arial, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -259,6 +259,11 @@ summary {
 .slot-body > tr {
   height: var(--slot-h);
 }
+/* The slot height already gives rows their air; vertical padding would only let a row that is a
+ * few px taller than expected (an inline-block button's line box, say) grow past the slot. */
+.table .slot-body > tr > td {
+  padding-block: 0;
+}
 .slot-list > * {
   height: var(--slot-h);
   flex-shrink: 0;
@@ -301,19 +306,18 @@ summary {
 }
 
 /* ---------- Motion ---------- */
+/* Page and card entrances fade only: nothing slides, lifts or scales into place, so no box is
+ * ever anywhere but its final position (zero-jumpiness rule). Overlays keep their motion. */
 @keyframes page-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
-/* Entrance animations fill `backwards` only: once finished they leave no transform
-   behind, because a lingering transform makes the element the containing block of
-   any position: fixed descendant (dialogs ended up off-screen). */
+/* Entrance animations never use transform: even a running transform makes the element the
+   containing block of any position: fixed descendant (dialogs ended up off-screen). */
 .animate-page {
   animation: page-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
@@ -321,11 +325,9 @@ summary {
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 .stagger > * {

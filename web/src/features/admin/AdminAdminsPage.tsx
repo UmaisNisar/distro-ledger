@@ -118,7 +118,9 @@ export function AdminAdminsPage() {
                   </td>
                   <td className="text-secondary whitespace-nowrap tabular">{shortDate(a.createdAt)}</td>
                   <td className="text-secondary whitespace-nowrap tabular">{a.lastLoginAt ? dateTime(a.lastLoginAt) : 'Never'}</td>
-                  <td className="text-right">{deleteButton(a)}</td>
+                  <td>
+                    <div className="flex justify-end">{deleteButton(a)}</div>
+                  </td>
                 </tr>
               ))}
             </SlotTableBody>

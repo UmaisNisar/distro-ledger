@@ -305,7 +305,9 @@ for (const c of LOADS) {
 
     await page.goto(c.path(s))
     if (c.hold) {
-      // The loading state is on screen: a skeleton or spinner is visible.
+      // The page's own loading state is on screen: the boot splash (shown before the page and its
+      // frame exist) is gone and a skeleton or spinner is visible.
+      await expect(page.locator('[data-splash]')).toHaveCount(0)
       await expect(page.locator('.skeleton, .loading').locator('visible=true').first()).toBeVisible()
       await st.snap('loading')
     }

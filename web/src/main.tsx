@@ -10,6 +10,15 @@ import { ConfirmProvider } from './components/ConfirmProvider'
 import { WakingIndicator } from './components/WakingIndicator'
 import { ThemeModeProvider, useThemeMode } from './theme/ThemeModeProvider'
 import { initTheme } from './theme/theme'
+// Self-hosted fonts (latin only for Plex), served from our own origin with the app, not Google.
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import '@fontsource/ibm-plex-sans/latin-700.css'
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-500.css'
+import '@fontsource/ibm-plex-mono/latin-600.css'
+import '@fontsource-variable/bricolage-grotesque/opsz.css'
 import './index.css'
 
 initTheme()
@@ -45,7 +54,26 @@ function AppToaster() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(
+// The web fonts arrive after first paint and have different metrics from the system
+// fallback, so text that swaps in later changes line heights and moves every box below it. Wait for
+// them before the first render — at most FONT_WAIT_MS, after which the fallback is used and the swap
+// happens late (slow network) rather than never showing the app.
+const FONT_WAIT_MS = 1500
+const FONTS = [
+  '400 1em "IBM Plex Sans"',
+  '500 1em "IBM Plex Sans"',
+  '600 1em "IBM Plex Sans"',
+  '700 1em "IBM Plex Sans"',
+  '700 1em "Bricolage Grotesque Variable"',
+  '400 1em "IBM Plex Mono"',
+  '500 1em "IBM Plex Mono"',
+]
+const fontsReady = Promise.race([
+  Promise.all(FONTS.map((f) => document.fonts.load(f))).catch(() => undefined),
+  new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
+])
+
+void fontsReady.then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeModeProvider>
@@ -63,4 +91,4 @@ createRoot(document.getElementById('root')!).render(
       </ThemeModeProvider>
     </QueryClientProvider>
   </StrictMode>,
-)
+))

@@ -159,7 +159,8 @@ function Row({ label, value, bold }: { label: string; value?: string; bold?: boo
   return (
     <div className="flex justify-between py-1.5" style={{ borderTop: '1px solid #eee' }}>
       <span className="subhead" style={{ color: '#555', fontWeight: bold ? 700 : 400 }}>{label}</span>
-      <span className="subhead tabular h-[1lh] flex items-center" style={{ fontWeight: bold ? 700 : 400 }}>
+      {/* Fixed-width, right-aligned box: the skeleton and the amount occupy the same place. */}
+      <span className="subhead tabular h-[1lh] w-44 shrink-0 flex items-center justify-end whitespace-nowrap" style={{ fontWeight: bold ? 700 : 400 }}>
         {value ?? <span className="skeleton h-[0.7lh] w-20" aria-hidden="true" />}
       </span>
     </div>

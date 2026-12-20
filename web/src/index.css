@@ -251,6 +251,41 @@ summary {
   border-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
 }
 
+/* Static cards: hover may change colour only — never size, position or shadow. */
+
+/* ---------- Fixed-slot lists (components/slots.tsx) ----------
+ * Every slot is exactly --slot-h tall, so a list's height depends only on its slot count. In a
+ * table a row's height acts as a minimum: keep row content on one layout (truncate). */
+.slot-body > tr {
+  height: var(--slot-h);
+}
+.slot-list > * {
+  height: var(--slot-h);
+  flex-shrink: 0;
+}
+/* Filler / skeleton / message slots: no dividers, hover or clicks. */
+.slot-filler,
+.slot-filler > td,
+.table .slot-filler > td {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.slot-filler {
+  pointer-events: none;
+}
+.slot-filler:has(button, a, input) {
+  pointer-events: auto;
+}
+/* Refetch: keep the previous content in place, dimmed. */
+.refetch-frame,
+.slot-body,
+.slot-list {
+  transition: opacity 0.15s ease;
+}
+.is-refetching {
+  opacity: 0.55;
+}
+
 /* ---------- Secondary button ----------
  * DaisyUI's `btn-neutral btn-outline` renders near-invisible in dark mode because
  * the neutral token is almost black. Derive the outline from base-content instead

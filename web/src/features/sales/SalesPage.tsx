@@ -55,12 +55,12 @@ const col = createColumnHelper<Sale>()
 
 /** Fixed column widths (the table is `table-fixed`), so columns never resize when the data
  * arrives or changes. The customer column has no width: it takes what is left and truncates.
- * Sized for "INV-2026-0028", "28 May 2026", "Rs 12.5 Lac" and the uppercase headers + sort icon;
- * 49rem in all leaves ~160px for the customer at the narrowest table width (xl, 1280px). */
+ * Sized for "INV-2026-0028", "28 May 2026", "Rs 12.50 Lac" and the uppercase headers + sort icon;
+ * 50.5rem in all leaves ~140px for the customer at the narrowest table width (xl, 1280px). */
 const COL_W: Record<string, string> = {
   invoiceNumber: '9.5rem',
   date: '8rem',
-  amount: '8rem',
+  amount: '9.5rem',
   outstanding: '9.5rem',
   paymentStatus: '7rem',
   paymentMethod: '7rem',

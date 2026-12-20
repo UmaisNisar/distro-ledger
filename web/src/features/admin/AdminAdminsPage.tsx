@@ -7,14 +7,18 @@ import { useConfirm } from '../../components/ConfirmProvider'
 import { TextField } from '../../components/fields'
 import { Page } from '../../components/Page'
 import { Sheet } from '../../components/Sheet'
-import { Button, EmptyState } from '../../components/ui'
+import { Pager, ROW_H, SlotList, SlotTableBody } from '../../components/slots'
+import { Button, EmptyState, ErrorState } from '../../components/ui'
 import { apiErrorMessage, apiFieldErrors, apiStatus } from '../../lib/api'
 import { useAdmins, useCreateAdmin, useDeleteAdmin } from '../../lib/adminQueries'
 import { dateTime, shortDate } from '../../lib/format'
 import { notify } from '../../lib/toast'
 import type { AdminCredentials, PlatformAdmin } from '../../lib/types'
 import { AdminCredentialsModal } from './CredentialsModal'
-import { LoadError } from './parts'
+import { usePaged } from './usePaged'
+
+/** Admin accounts per page: the list always shows this many slots. */
+const PAGE_SIZE = 6
 
 /** /admin/admins — platform admin accounts. */
 export function AdminAdminsPage() {
@@ -23,6 +27,7 @@ export function AdminAdminsPage() {
   const confirm = useConfirm()
   const [createOpen, setCreateOpen] = useState(false)
   const [credentials, setCredentials] = useState<AdminCredentials | null>(null)
+  const paged = usePaged(list.data ?? [], PAGE_SIZE)
 
   const onDelete = async (a: PlatformAdmin) => {
     const ok = await confirm({
@@ -55,6 +60,17 @@ export function AdminAdminsPage() {
     </Button>
   )
 
+  const message = list.isError ? (
+    <ErrorState compact error={list.error} what="admins" onRetry={() => list.refetch()} />
+  ) : list.isLoading || paged.rows.length > 0 ? null : (
+    <EmptyState
+      compact
+      title="No admin accounts"
+      subtitle="You are signed in with the server's configured admin. Add an account so admins can sign in with their own name."
+      action={<Button onClick={() => setCreateOpen(true)}><Plus size={18} /> Add admin</Button>}
+    />
+  )
+
   return (
     <Page
       eyebrow="Platform"
@@ -62,69 +78,53 @@ export function AdminAdminsPage() {
       subtitle={list.data ? `${list.data.length} admin account${list.data.length === 1 ? '' : 's'}` : 'Who can use this console'}
       action={<Button onClick={() => setCreateOpen(true)}><Plus size={18} /> Add admin</Button>}
     >
-      <div className="panel overflow-hidden min-h-[240px]">
-        {list.isError ? (
-          <LoadError error={list.error} what="admins" onRetry={() => list.refetch()} />
-        ) : list.isLoading ? (
-          <div className="flex flex-col">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-3 px-4 h-[60px] border-b border-base-200">
-                <div className="skeleton h-4 w-40" />
-                <div className="skeleton h-4 w-24 ml-auto" />
-              </div>
-            ))}
-          </div>
-        ) : !list.data || list.data.length === 0 ? (
-          <EmptyState
-            title="No admin accounts"
-            subtitle="You are signed in with the server's configured admin. Add an account so admins can sign in with their own name."
-            action={<Button onClick={() => setCreateOpen(true)}><Plus size={18} /> Add admin</Button>}
-          />
-        ) : (
-          <>
-            <ul className="md:hidden">
-              {list.data.map((a) => (
-                <li key={a.id} className="flex items-center gap-3 px-4 py-3.5 border-b border-base-200 last:border-0">
-                  <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <span className="font-medium truncate flex items-center gap-2">
-                      <span className="truncate">{a.username}</span>
-                      {a.isYou && <span className="badge badge-soft badge-primary font-semibold">You</span>}
-                    </span>
-                    <span className="footnote text-secondary truncate tabular">
-                      Last login {a.lastLoginAt ? dateTime(a.lastLoginAt) : 'never'}
-                    </span>
+      <div className="panel overflow-hidden">
+        <div className="md:hidden">
+          <SlotList as="ul" slots={PAGE_SIZE} rowHeight={ROW_H.table2} loading={list.isLoading} message={message}>
+            {paged.rows.map((a) => (
+              <li key={a.id} className="flex items-center gap-3 px-4 border-b border-base-200">
+                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <span className="font-medium truncate flex items-center gap-2">
+                    <span className="truncate" title={a.username}>{a.username}</span>
+                    {a.isYou && <span className="badge badge-soft badge-primary font-semibold">You</span>}
                   </span>
-                  {deleteButton(a)}
-                </li>
+                  <span className="footnote text-secondary truncate tabular">
+                    Last login {a.lastLoginAt ? dateTime(a.lastLoginAt) : 'never'}
+                  </span>
+                </span>
+                {deleteButton(a)}
+              </li>
+            ))}
+          </SlotList>
+        </div>
+        <div className="hidden md:block">
+          <table className="table table-fixed">
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th className="w-36">Created</th>
+                <th className="w-52">Last login</th>
+                <th className="w-16"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <SlotTableBody columns={4} slots={PAGE_SIZE} rowHeight={ROW_H.table} loading={list.isLoading} message={message}>
+              {paged.rows.map((a) => (
+                <tr key={a.id}>
+                  <td>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="font-semibold truncate" title={a.username}>{a.username}</span>
+                      {a.isYou && <span className="badge badge-soft badge-primary font-semibold shrink-0">You</span>}
+                    </span>
+                  </td>
+                  <td className="text-secondary whitespace-nowrap tabular">{shortDate(a.createdAt)}</td>
+                  <td className="text-secondary whitespace-nowrap tabular">{a.lastLoginAt ? dateTime(a.lastLoginAt) : 'Never'}</td>
+                  <td className="text-right">{deleteButton(a)}</td>
+                </tr>
               ))}
-            </ul>
-            <div className="hidden md:block">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Username</th>
-                    <th>Created</th>
-                    <th>Last login</th>
-                    <th className="w-16"><span className="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.data.map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <span className="font-semibold">{a.username}</span>
-                        {a.isYou && <span className="badge badge-soft badge-primary font-semibold ml-2">You</span>}
-                      </td>
-                      <td className="text-secondary whitespace-nowrap tabular">{shortDate(a.createdAt)}</td>
-                      <td className="text-secondary whitespace-nowrap tabular">{a.lastLoginAt ? dateTime(a.lastLoginAt) : 'Never'}</td>
-                      <td className="text-right">{deleteButton(a)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+            </SlotTableBody>
+          </table>
+        </div>
+        <Pager page={paged.page} pageCount={paged.pageCount} total={list.data?.length} noun="admins" disabled={list.isLoading} onPage={paged.setPage} />
       </div>
 
       {createOpen && <AddAdminSheet onClose={() => setCreateOpen(false)} onCreated={setCredentials} />}

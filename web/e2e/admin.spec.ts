@@ -53,7 +53,7 @@ test('admin sign-in: wrong credentials, then the configured admin', async ({ pag
   await expect(page.getByText('You are signed in as the admin configured on the server.')).toBeVisible()
   // The activity feed is DB-trigger based, so it is empty in InMemory mode.
   await page.locator('aside').getByRole('link', { name: 'Activity' }).click()
-  await expect(page.getByText('No activity')).toBeVisible()
+  await expect(page.getByText('No activity').locator('visible=true')).toBeVisible()
 
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL('/admin/login')
@@ -303,7 +303,7 @@ test('delete a company only after typing its handle', async ({ page, request }) 
   await expectToast(page, `${co.name} deleted`)
   await expect(page).toHaveURL('/admin/companies')
   await page.getByRole('searchbox', { name: 'Search companies' }).fill(co.slug)
-  await expect(page.getByText('No matches')).toBeVisible()
+  await expect(page.getByText('No matches').locator('visible=true')).toBeVisible()
 })
 
 test('phone: find a company and reach its actions @phone', async ({ page, request }) => {

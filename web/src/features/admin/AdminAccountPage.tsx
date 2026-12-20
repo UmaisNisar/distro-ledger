@@ -3,11 +3,10 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { PasswordField } from '../../components/fields'
 import { Page } from '../../components/Page'
-import { Button } from '../../components/ui'
+import { Button, ErrorState } from '../../components/ui'
 import { apiErrorMessage, apiFieldErrors, apiStatus } from '../../lib/api'
 import { useAdminMe, useChangeAdminPassword } from '../../lib/adminQueries'
 import { notify } from '../../lib/toast'
-import { LoadError } from './parts'
 
 const schema = z
   .object({
@@ -33,7 +32,7 @@ export function AdminAccountPage() {
       <div className="panel p-6 w-full max-w-lg min-h-[360px]">
         <h2 className="title-2 mb-4">Change password</h2>
         {me.isError ? (
-          <LoadError error={me.error} what="your account" onRetry={() => me.refetch()} />
+          <ErrorState error={me.error} what="your account" onRetry={() => me.refetch()} />
         ) : !me.data ? (
           <div className="flex flex-col gap-5" aria-busy="true">
             {Array.from({ length: 3 }).map((_, i) => (

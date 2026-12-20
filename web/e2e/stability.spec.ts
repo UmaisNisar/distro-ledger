@@ -612,7 +612,7 @@ stab('admin companies: one match and no match keep the list height', async ({ pa
   await expect(page.getByText(`@${s.small.slug}`).locator('visible=true')).toHaveCount(1)
   await st.snap('1 match')
   await search.fill('zz-no-such-company')
-  await expect(page.getByText('No matches')).toBeVisible()
+  await expect(page.getByText('No matches').locator('visible=true')).toBeVisible()
   await st.snap('no match')
   st.check()
 })

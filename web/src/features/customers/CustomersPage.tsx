@@ -7,8 +7,9 @@ import { useConfirm } from '../../components/ConfirmProvider'
 import { MonthBarChart } from '../../components/MonthBarChart'
 import { Page } from '../../components/Page'
 import { Segmented } from '../../components/fields'
-import { Button, EmptyState, PaymentBadge, SkeletonRows, StatTile } from '../../components/ui'
+import { Button, EmptyState, ErrorState, PaymentBadge, StatTile } from '../../components/ui'
 import { SaleRowCard } from '../../components/rows'
+import { Pager, ROW_H, Refetching, SlotList, SlotTableBody } from '../../components/slots'
 import { apiStatus } from '../../lib/api'
 import { compactAmount, dayMonth, money, moneyCompact, shortDate } from '../../lib/format'
 import {
@@ -29,6 +30,36 @@ function initials(name: string): string {
     .split(/\s+/)
     .filter((x) => x && x.length > 1 && !/^\d+$/.test(x))
   return ((w[0]?.[0] ?? '?') + (w[1]?.[0] ?? '')).toUpperCase()
+}
+
+// The customer list scrolls inside a fixed box (not paginated): it is a master picker with search,
+// so its panel keeps one height whatever the number of matches.
+const LIST_BOX_H = 'h-[480px] xl:h-[560px]'
+
+function Avatar({ name }: { name: string }) {
+  return (
+    <span className="grid place-items-center rounded-full text-[0.78rem] font-semibold"
+      style={{ width: 36, height: 36, flexShrink: 0, background: 'color-mix(in oklab, var(--color-primary) 15%, transparent)', color: 'var(--color-primary)' }}>
+      {initials(name)}
+    </span>
+  )
+}
+
+function ListSkeleton() {
+  return (
+    <div className="flex flex-col gap-1" aria-hidden="true">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 p-2.5">
+          <div className="skeleton rounded-full shrink-0" style={{ width: 36, height: 36 }} />
+          <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+            <div className="skeleton h-3.5 w-3/5" />
+            <div className="skeleton h-3 w-2/5" />
+          </div>
+          <div className="skeleton h-3.5 w-12 shrink-0" />
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function CustomersPage() {
@@ -103,36 +134,45 @@ export function CustomersPage() {
             <span>Customer</span>
             <span>All-time sales</span>
           </div>
-          <div className="flex flex-col gap-1 min-h-[200px] xl:max-h-[64vh] xl:overflow-y-auto -m-1 p-1">
+          {/* Fixed-height box that scrolls inside itself: 14, 1 or 0 matches, loading and errors
+              all keep the panel the same size. */}
+          <div className={`${LIST_BOX_H} overflow-y-auto -m-1 p-1`} aria-busy={list.isLoading || list.isPlaceholderData || undefined}>
             {list.isLoading ? (
-              <SkeletonRows count={6} />
+              <ListSkeleton />
+            ) : list.isError && !list.data ? (
+              <div className="h-full grid place-items-center">
+                <ErrorState what="customers" error={list.error} onRetry={() => list.refetch()} />
+              </div>
             ) : rows.length === 0 ? (
-              <div className="py-8"><EmptyState icon={Users} title={q ? 'No matches' : 'No customers yet'} /></div>
+              <div className="h-full grid place-items-center">
+                <EmptyState icon={Users} title={q ? 'No matches' : 'No customers yet'} subtitle={q ? 'Try another name or tax ID.' : undefined} />
+              </div>
             ) : (
-              rows.map((c) => {
-                const active = c.id === selectedId
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => select(c.id)}
-                    className={`flex items-center gap-3 p-2.5 rounded-xl text-left transition-colors ${
-                      active ? 'bg-base-200 ring-1 ring-primary' : 'hover:bg-base-200'
-                    }`}
-                  >
-                    <span className="grid place-items-center rounded-full text-[0.78rem] font-semibold"
-                      style={{ width: 36, height: 36, flexShrink: 0, background: 'color-mix(in oklab, var(--color-primary) 15%, transparent)', color: 'var(--color-primary)' }}>
-                      {initials(c.name)}
-                    </span>
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-[0.95rem] font-medium truncate" title={c.name}>{c.name}</span>
-                      <span className="block footnote text-secondary truncate">
-                        {c.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${c.taxId}` : c.city || 'No tax ID'}
+              <Refetching active={list.isPlaceholderData} className="flex flex-col gap-1">
+                {rows.map((c) => {
+                  const active = c.id === selectedId
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => select(c.id)}
+                      aria-current={active || undefined}
+                      className={`flex items-center gap-3 p-2.5 rounded-xl text-left transition-colors ${
+                        active ? 'bg-base-200 ring-1 ring-primary' : 'hover:bg-base-200'
+                      }`}
+                    >
+                      <Avatar name={c.name} />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[0.95rem] font-medium truncate" title={c.name}>{c.name}</span>
+                        <span className="block footnote text-secondary truncate">
+                          {c.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${c.taxId}` : c.city || 'No tax ID'}
+                        </span>
                       </span>
-                    </span>
-                    <span className="tabular text-[0.85rem] shrink-0" title={`All-time sales: ${money(c.totalSales, symbol)}`}>{compactAmount(c.totalSales)}</span>
-                  </button>
-                )
-              })
+                      <span className="tabular text-[0.85rem] shrink-0" title={`All-time sales: ${money(c.totalSales, symbol)}`}>{compactAmount(c.totalSales)}</span>
+                    </button>
+                  )
+                })}
+              </Refetching>
             )}
           </div>
         </div>
@@ -246,30 +286,31 @@ function CustomerDetail({ id, symbol, onDeleted }: { id: string; symbol: string;
   // Clamped: a refetch with fewer sales (e.g. one deleted) must not leave us past the last page.
   const page = Math.min(salesPage, salesPageCount)
   const pagedSales = allDetailSales.slice((page - 1) * SALES_PER_PAGE, page * SALES_PER_PAGE)
-  // When there are several pages, pad the last one to a full page so the pager never moves.
-  const fillers = salesPageCount > 1 ? SALES_PER_PAGE - pagedSales.length : 0
+  const salesLoading = !detailSales.data && !detailSales.isError
+  const openSale = (saleId: string) => navigate('/sales', { state: { editSaleId: saleId } })
+  // Empty and error states sit inside the same fixed slot box as a full page of sales.
+  const salesMessage = detailSales.isError ? (
+    <ErrorState compact what="sales" error={detailSales.error} onRetry={() => detailSales.refetch()} />
+  ) : detailSales.data && allDetailSales.length === 0 ? (
+    <EmptyState compact icon={CalendarDays} title="No sales this year" subtitle={`Nothing recorded for ${year}.`} />
+  ) : null
+  const subline = c ? `${c.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${c.taxId}` : 'No tax ID on file'}${c.city ? ` · ${c.city}` : ''}` : ''
 
   return (
     <div className="flex flex-col gap-4">
       <div className="panel p-6 flex flex-col gap-5" aria-busy={!c || !summary.data}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            {c ? (
-              <>
-                <h2 className="title-2 line-clamp-2 [overflow-wrap:anywhere]" title={c.name}>{c.name}</h2>
-                <p className="subhead text-secondary mt-1 tabular [overflow-wrap:anywhere]">
-                  {c.taxId ? `${company?.taxIdLabel ?? 'Tax ID'} ${c.taxId}` : 'No tax ID on file'}
-                  {c.city ? ` · ${c.city}` : ''}
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="skeleton h-[1.62rem] w-56 max-w-full" />
-                <div className="skeleton h-[1.24rem] w-40 max-w-full mt-1" />
-              </>
-            )}
+        {/* Name and actions: stacked on phones, side by side from sm. Never wraps by data: the
+            name and the tax line are one truncated line each (full text in the tooltip). */}
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="title-2 block truncate" style={{ height: '1lh' }} title={c?.name}>
+              {c ? c.name : <span className="skeleton inline-block align-middle h-[0.9em] w-56 max-w-full" />}
+            </h2>
+            <p className="subhead text-secondary mt-1 tabular block truncate" style={{ height: '1lh' }} title={subline || undefined}>
+              {c ? subline : <span className="skeleton inline-block align-middle h-[0.9em] w-40 max-w-full" />}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Button variant="ghost" size="sm" disabled={!c} onClick={() => setEditOpen(true)}><Pencil size={16} /> Edit</Button>
             <Button variant="danger" size="sm" disabled={!c} onClick={onDelete} loading={del.isPending} className="tooltip tooltip-bottom" data-tip="Delete customer" aria-label="Delete customer"><Trash2 size={16} /></Button>
             <Button size="sm" disabled={!c} onClick={() => navigate('/sales', { state: { newForCustomerId: id } })}>
@@ -286,84 +327,71 @@ function CustomerDetail({ id, symbol, onDeleted }: { id: string; symbol: string;
 
         <div className="flex flex-col gap-2">
           <span className="section-header">Sales by month · {year}</span>
-          {summary.data ? (
-            <MonthBarChart data={chartData} selected={-1} onSelect={() => {}} height={CHART_HEIGHT} />
-          ) : (
-            <div className="skeleton w-full rounded-xl" style={{ height: CHART_BLOCK_HEIGHT }} />
-          )}
+          <div style={{ height: CHART_BLOCK_HEIGHT }}>
+            {summary.data ? (
+              <MonthBarChart data={chartData} selected={-1} onSelect={() => {}} height={CHART_HEIGHT} />
+            ) : (
+              <div className="skeleton w-full h-full rounded-xl" />
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Sales list */}
-      <div className="panel overflow-hidden min-h-[260px]">
-        {detailSales.isError ? (
-          <EmptyState icon={CalendarDays} title="Couldn't load sales" subtitle="Check your connection and try again." />
-        ) : !detailSales.data ? (
-          <div className="p-4"><SkeletonRows count={4} /></div>
-        ) : allDetailSales.length > 0 ? (
-          <>
-            {/* Mobile: card rows */}
-            <div className="md:hidden">
+      {/* Sales list: always SALES_PER_PAGE slots and a pager, for 25, 1 or 0 sales, loading or failed. */}
+      <div className="panel overflow-hidden">
+        {/* Mobile: card rows */}
+        <div className="md:hidden">
+          <SlotList slots={SALES_PER_PAGE} rowHeight={ROW_H.card} loading={salesLoading} message={salesMessage}>
+            {pagedSales.map((s) => (
+              <SaleRowCard key={s.id} sale={s} symbol={symbol} onClick={() => openSale(s.id)} />
+            ))}
+          </SlotList>
+        </div>
+        {/* Desktop: table. Fixed column widths, so the header does not move when rows arrive. */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="table table-fixed">
+            <colgroup>
+              <col className="w-32" />
+              <col />
+              <col className="w-36" />
+              <col className="w-32" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Invoice #</th>
+                <th className="text-right">Amount</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <SlotTableBody slots={SALES_PER_PAGE} rowHeight={ROW_H.table} columns={4} loading={salesLoading} message={salesMessage}>
               {pagedSales.map((s) => (
-                <SaleRowCard key={s.id} sale={s} symbol={symbol} onClick={() => navigate('/sales', { state: { editSaleId: s.id } })} />
+                <tr
+                  key={s.id}
+                  tabIndex={0}
+                  className="hover:bg-base-200 cursor-pointer transition-colors"
+                  onClick={() => openSale(s.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') openSale(s.id)
+                  }}
+                >
+                  <td className="text-secondary whitespace-nowrap">{shortDate(s.date)}</td>
+                  <td className="tabular text-secondary truncate" title={s.invoiceNumber}>{s.invoiceNumber}</td>
+                  <td className="text-right tabular font-semibold whitespace-nowrap" title={money(s.amount, symbol)}>{moneyCompact(s.amount, symbol)}</td>
+                  <td><PaymentBadge status={s.paymentStatus} /></td>
+                </tr>
               ))}
-              {Array.from({ length: fillers }, (_, i) => (
-                <div key={`filler-${i}`} aria-hidden className="invisible border-b border-transparent">
-                  <SaleRowCard sale={pagedSales[0]} symbol={symbol} />
-                </div>
-              ))}
-            </div>
-            {/* Desktop: table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Invoice #</th>
-                    <th className="text-right">Amount</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedSales.map((s) => (
-                    <tr key={s.id} className="hover:bg-base-200 cursor-pointer transition-colors" onClick={() => navigate('/sales', { state: { editSaleId: s.id } })}>
-                      <td className="text-secondary whitespace-nowrap">{shortDate(s.date)}</td>
-                      <td className="tabular text-secondary whitespace-nowrap">{s.invoiceNumber}</td>
-                      <td className="text-right tabular font-semibold whitespace-nowrap" title={money(s.amount, symbol)}>{moneyCompact(s.amount, symbol)}</td>
-                      <td><PaymentBadge status={s.paymentStatus} /></td>
-                    </tr>
-                  ))}
-                  {Array.from({ length: fillers }, (_, i) => (
-                    <tr key={`filler-${i}`} aria-hidden className="invisible">
-                      <td>&nbsp;</td>
-                      <td />
-                      <td />
-                      <td><PaymentBadge status={pagedSales[0].paymentStatus} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {/* Pagination */}
-            {salesPageCount > 1 && (
-              <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-base-300">
-                <span className="footnote text-secondary">
-                  Page {page} of {salesPageCount} · {allDetailSales.length} sales
-                </span>
-                <div className="join">
-                  <button className="btn btn-sm join-item" disabled={page <= 1} onClick={() => setSalesPage(page - 1)}>
-                    Prev
-                  </button>
-                  <button className="btn btn-sm join-item" disabled={page >= salesPageCount} onClick={() => setSalesPage(page + 1)}>
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        ) : (
-          <EmptyState icon={CalendarDays} title="No sales this year" subtitle={`Nothing recorded for ${year}.`} />
-        )}
+            </SlotTableBody>
+          </table>
+        </div>
+        <Pager
+          page={page}
+          pageCount={salesPageCount}
+          total={detailSales.data ? allDetailSales.length : undefined}
+          noun={allDetailSales.length === 1 ? 'sale' : 'sales'}
+          disabled={salesLoading}
+          onPage={setSalesPage}
+        />
       </div>
 
       {editOpen && c && <CustomerForm open={editOpen} onClose={() => setEditOpen(false)} customer={c} />}

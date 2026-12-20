@@ -2,7 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { addCustomer, addSale, adminToken, createCompany, signInAdmin, signInCompany, uid, type SeededCompany } from './support/api'
-import { clickUntil, expect, test, tile } from './support/fixtures'
+import { clickUntil, expect, test } from './support/fixtures'
 
 /*
  * "Zero jumpiness" guard. The design rules (fixed-height lists, static cards, reserved text lines,
@@ -240,7 +240,8 @@ const T = {
     }
   },
   receivables: (p: Page) => ({
-    tiles: tile(p, 'Total outstanding'),
+    // The row of three KPI tiles (StatTileSkeleton while loading has no label to find a tile by).
+    tiles: p.locator('main .grid').first(),
     list: p.locator('main .panel').locator('visible=true').last(),
   }),
   invoice: (p: Page) => ({

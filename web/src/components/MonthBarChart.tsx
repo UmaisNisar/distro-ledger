@@ -12,6 +12,8 @@ export interface MonthBar {
  * Bars and month labels share one column template, so a bar always sits over
  * its own month; columns are minmax(0, 1fr), so labels can never widen them.
  * Value labels only show when the chart is wide enough to fit them.
+ * The whole chart is a fixed `height + 24`px (bars + an 8px gap + a 16px month-label line), so a
+ * skeleton or empty box of that height swaps with it without moving anything.
  */
 export function MonthBarChart({
   data,
@@ -27,7 +29,7 @@ export function MonthBarChart({
   const max = Math.max(1, ...data.map((d) => d.total))
   const columns = { gridTemplateColumns: `repeat(${Math.max(1, data.length)}, minmax(0, 1fr))` }
   return (
-    <div className="@container flex flex-col gap-2 min-w-0">
+    <div className="@container flex flex-col gap-2 min-w-0 shrink-0" style={{ height: height + 24 }}>
       <div
         className="grid items-end gap-1 @min-[480px]:gap-2 @min-[720px]:gap-3 border-b border-base-300"
         style={{ height, ...columns }}
@@ -70,11 +72,11 @@ export function MonthBarChart({
           )
         })}
       </div>
-      <div className="grid gap-1 @min-[480px]:gap-2 @min-[720px]:gap-3" style={columns} aria-hidden="true">
+      <div className="grid h-4 gap-1 @min-[480px]:gap-2 @min-[720px]:gap-3" style={columns} aria-hidden="true">
         {data.map((d, i) => (
           <span
             key={d.monthName}
-            className="min-w-0 overflow-hidden whitespace-nowrap text-center text-xs"
+            className="min-w-0 overflow-hidden whitespace-nowrap text-center text-xs leading-4"
             style={{
               color: i === selected ? 'var(--color-base-content)' : 'color-mix(in oklab, var(--color-base-content) 62%, transparent)',
               fontWeight: i === selected ? 700 : 500,

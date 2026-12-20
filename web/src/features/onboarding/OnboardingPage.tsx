@@ -37,6 +37,8 @@ const STEP_FIELDS: (keyof Form)[][] = [
 const CURRENCY: Record<string, string> = { PKR: 'Rs', USD: '$', EUR: '€', GBP: '£', INR: '₹', AED: 'AED' }
 const BRANDING_DEFAULTS = { themeColor: DEFAULT_ACCENT, currencyCode: 'PKR', currencySymbol: 'Rs', taxIdLabel: 'NTN #', invoicePrefix: 'INV' } as const
 const LAST_STEP = STEP_FIELDS.length - 1
+const swatchRing = (selected: boolean) =>
+  selected ? 'outline-3 outline-base-content' : 'outline-2 outline-transparent hover:outline-base-content/35'
 
 export function OnboardingPage() {
   const { onboard } = useAuth()
@@ -108,6 +110,15 @@ export function OnboardingPage() {
     void create(e)
   }
 
+  // All three steps stay mounted, stacked in one grid cell: the body is as tall as the tallest
+  // step at every width, so the buttons and the footer never move between steps. Inactive steps
+  // are invisible and inert (out of the tab order and the accessibility tree).
+  const stepProps = (s: number) => ({
+    className: `col-start-1 row-start-1 flex flex-col gap-1 ${s === step ? '' : 'invisible'}`,
+    inert: s !== step,
+    'aria-hidden': s === step ? undefined : true,
+  })
+
   const skipBranding = () => {
     for (const [key, value] of Object.entries(BRANDING_DEFAULTS) as [keyof typeof BRANDING_DEFAULTS, string][])
       setValue(key, value, { shouldValidate: true })
@@ -124,8 +135,8 @@ export function OnboardingPage() {
       </ul>
 
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-1">
-        {step === 0 && (
-          <>
+        <div className="grid">
+          <div {...stepProps(0)}>
             <TextField
               label="Company name"
               required
@@ -141,11 +152,9 @@ export function OnboardingPage() {
               <TextField label="City (optional)" error={errors.city?.message} {...register('city')} />
               <TextField label="Phone (optional)" error={errors.phone?.message} {...register('phone')} />
             </div>
-          </>
-        )}
+          </div>
 
-        {step === 1 && (
-          <>
+          <div {...stepProps(1)}>
             <p className="subhead text-secondary mb-2">
               Optional — sensible defaults are already set. Change anything now, or later in Settings.
             </p>
@@ -157,8 +166,10 @@ export function OnboardingPage() {
                   type="button"
                   aria-label={c}
                   onClick={() => { setValue('themeColor', c, { shouldValidate: true }); applyAccent(c) }}
-                  className="rounded-full transition-transform hover:scale-110"
-                  style={{ width: 32, height: 32, background: c, outline: themeColor.toLowerCase() === c.toLowerCase() ? '3px solid var(--color-base-content)' : '2px solid transparent', outlineOffset: 2 }}
+                  aria-pressed={themeColor.toLowerCase() === c.toLowerCase()}
+                  // Hover shows a ring (an outline), never a scale: the swatch keeps its size and place.
+                  className={`rounded-full outline-solid outline-offset-2 transition-[outline-color] ${swatchRing(themeColor.toLowerCase() === c.toLowerCase())}`}
+                  style={{ width: 32, height: 32, background: c }}
                 />
               ))}
               <input type="color" value={themeColor} onChange={(e) => { setValue('themeColor', e.target.value.toUpperCase(), { shouldValidate: true }); applyAccent(e.target.value) }} className="w-9 h-9 rounded-full cursor-pointer bg-transparent border-0" aria-label="Custom color" />
@@ -179,39 +190,44 @@ export function OnboardingPage() {
               <TextField label="Invoice prefix" error={errors.invoicePrefix?.message} {...register('invoicePrefix')} />
             </div>
             <TextField label="Tax ID label" placeholder="NTN #" error={errors.taxIdLabel?.message} {...register('taxIdLabel')} />
-          </>
-        )}
+          </div>
 
-        {step === 2 && (
-          <>
+          <div {...stepProps(2)}>
             <p className="subhead text-secondary mb-1">One shared password signs your whole team into this company.</p>
             <PasswordField label="Password" required autoComplete="new-password" error={errors.password?.message} {...register('password')} />
             <PasswordField label="Confirm password" required autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
-          </>
-        )}
+          </div>
+        </div>
 
-        {/* flex-1, not btn-block: a 100%-wide button next to Back overflowed the form */}
+        {/* flex-1, not btn-block: a 100%-wide button next to Back overflowed the form.
+            Back is always laid out (invisible on step 1), so the primary button never moves or resizes. */}
         <div className="flex gap-2 mt-3">
-          {step > 0 && (
-            <Button key="back" type="button" variant="secondary" disabled={isSubmitting} onClick={() => setStep((s) => s - 1)}>
-              Back
-            </Button>
-          )}
+          <Button
+            key="back"
+            type="button"
+            variant="secondary"
+            disabled={isSubmitting || step === 0}
+            aria-hidden={step === 0 || undefined}
+            className={step === 0 ? 'invisible' : ''}
+            onClick={() => setStep((s) => Math.max(0, s - 1))}
+          >
+            Back
+          </Button>
           {step < LAST_STEP ? (
             <Button key="continue" type="submit" className="flex-1 min-w-0">Continue</Button>
           ) : (
             <Button key="create" type="submit" className="flex-1 min-w-0" loading={isSubmitting}>Create workspace</Button>
           )}
         </div>
-        {step === 1 && (
-          <button
-            type="button"
-            onClick={skipBranding}
-            className="mx-auto mt-2 text-sm font-semibold text-secondary hover:text-base-content transition-colors"
-          >
-            Skip — use defaults
-          </button>
-        )}
+        {/* Reserved on every step (invisible off Branding), so the footer below never moves. */}
+        <button
+          type="button"
+          onClick={skipBranding}
+          aria-hidden={step === 1 ? undefined : true}
+          className={`mx-auto mt-2 text-sm font-semibold text-secondary hover:text-base-content transition-colors ${step === 1 ? '' : 'invisible'}`}
+        >
+          Skip — use defaults
+        </button>
       </form>
 
       <p className="subhead text-secondary text-center mt-4">

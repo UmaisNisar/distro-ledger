@@ -1,43 +1,22 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { SelectField } from '../../components/fields'
 import { Page } from '../../components/Page'
 import { Pager, ROW_H, SlotList, SlotTableBody } from '../../components/slots'
 import { EmptyState, ErrorState } from '../../components/ui'
-import { adminApi } from '../../lib/adminApi'
-import { adminKeys, useCompanies } from '../../lib/adminQueries'
+import { ACTIVITY_PAGE_SIZE as PAGE_SIZE, useActivity, useCompanies } from '../../lib/adminQueries'
 import { dateTime } from '../../lib/format'
-import type { AuditEntry, Paged } from '../../lib/types'
+import type { AuditEntry } from '../../lib/types'
 import { OperationPill } from './parts'
 
-/**
- * Events per page. The list always shows this many slots, so it is kept well under the shared
- * `ACTIVITY_PAGE_SIZE` (50), which would make even an empty page several screens tall.
- */
-const PAGE_SIZE = 15
 /** Phone card: operation + table + time, the summary, then company · changed columns (one line each). */
 const CARD_H = 104
-
-function useActivityPage(tenantId: string, page: number) {
-  return useQuery({
-    // Same prefix as `adminKeys.activity`, so the writes that refresh the feed refresh this too.
-    queryKey: [...adminKeys.activity(tenantId, page), PAGE_SIZE],
-    queryFn: async () =>
-      (
-        await adminApi.get<Paged<AuditEntry>>('/api/admin/activity', {
-          params: { tenantId: tenantId || undefined, page, pageSize: PAGE_SIZE },
-        })
-      ).data,
-    placeholderData: keepPreviousData,
-  })
-}
 
 /** /admin/activity — the database audit log, newest first. */
 export function AdminActivityPage() {
   const companies = useCompanies()
   const [tenantId, setTenantId] = useState('')
   const [page, setPage] = useState(1)
-  const feed = useActivityPage(tenantId, page)
+  const feed = useActivity(tenantId, page)
 
   const names = useMemo(() => new Map((companies.data ?? []).map((c) => [c.id, c.name])), [companies.data])
   const options = useMemo(

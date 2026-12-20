@@ -67,7 +67,8 @@ export function useAdmins() {
   })
 }
 
-export const ACTIVITY_PAGE_SIZE = 50
+/** Events per page. The activity list always shows this many fixed slots. */
+export const ACTIVITY_PAGE_SIZE = 15
 
 export function useActivity(tenantId: string, page: number) {
   return useQuery({

@@ -145,14 +145,12 @@ export function SettingsPage() {
                     setValue('themeColor', c, { shouldValidate: true, shouldDirty: true })
                     applyAccent(c)
                   }}
-                  className="rounded-full transition-transform hover:scale-110"
-                  style={{
-                    width: 32,
-                    height: 32,
-                    background: c,
-                    outline: themeColor.toLowerCase() === c.toLowerCase() ? '3px solid var(--color-base-content)' : '2px solid transparent',
-                    outlineOffset: 2,
-                  }}
+                  aria-pressed={themeColor.toLowerCase() === c.toLowerCase()}
+                  // Hover shows a ring (an outline), never a scale: the swatch keeps its size and place.
+                  className={`rounded-full outline-solid outline-offset-2 transition-[outline-color] ${
+                    themeColor.toLowerCase() === c.toLowerCase() ? 'outline-3 outline-base-content' : 'outline-2 outline-transparent hover:outline-base-content/35'
+                  }`}
+                  style={{ width: 32, height: 32, background: c }}
                 />
               ))}
               <input

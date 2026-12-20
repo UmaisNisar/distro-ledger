@@ -14,8 +14,9 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { Page } from '../../components/Page'
 import { Segmented, ThemedSelect } from '../../components/fields'
-import { Button, EmptyState, PaymentBadge, SkeletonRows } from '../../components/ui'
-import { SaleRowCard } from '../../components/rows'
+import { Button, EmptyState, ErrorState, PaymentBadge } from '../../components/ui'
+import { SaleRowCard, SaleRowCardSkeleton } from '../../components/rows'
+import { Pager, ROW_H, SlotList, SlotTableBody } from '../../components/slots'
 import { apiStatus } from '../../lib/api'
 import { calendarDate, money, moneyCompact, MONTHS, shortDate } from '../../lib/format'
 import { useCustomers, useSale, useSales } from '../../lib/queries'
@@ -26,6 +27,8 @@ import { SaleForm } from './SaleForm'
 type SalesNav = { openNew?: boolean; editSaleId?: string; month?: number; year?: number; newForCustomerId?: string }
 
 const STATUSES = ['Unpaid', 'Partial', 'Paid']
+/** Rows per page. Every page, loading, empty and error state renders exactly this many slots. */
+const PAGE_SIZE = 12
 
 /** Filters live in the URL (?year=&month=&status=&q=) so Back from an invoice restores them. */
 function readFilters(search: string, now: Date) {
@@ -50,9 +53,18 @@ function filtersSearch(f: { year: number; month: number; status: string; q: stri
 
 const col = createColumnHelper<Sale>()
 
-/** Per-column <td> classes. The customer cell takes whatever width is left and truncates
- * (max-w-0 + w-full); every other cell keeps its content on one line. */
-const CELL_CLASS: Record<string, string> = { customerName: 'max-w-0 w-full' }
+/** Fixed column widths (the table is `table-fixed`), so columns never resize when the data
+ * arrives or changes. The customer column has no width: it takes what is left and truncates.
+ * Sized for "INV-2026-0028", "28 May 2026", "Rs 12.5 Lac" and the uppercase headers + sort icon;
+ * 49rem in all leaves ~160px for the customer at the narrowest table width (xl, 1280px). */
+const COL_W: Record<string, string> = {
+  invoiceNumber: '9.5rem',
+  date: '8rem',
+  amount: '8rem',
+  outstanding: '9.5rem',
+  paymentStatus: '7rem',
+  paymentMethod: '7rem',
+}
 
 export function SalesPage() {
   const { company } = useAuth()
@@ -93,7 +105,7 @@ export function SalesPage() {
   }, [year, month, status, globalFilter, location.search, location.state, location.pathname, navigate])
 
   const customers = useCustomers()
-  const { data, isLoading } = useSales({
+  const { data, isLoading, isError, error, refetch, isPlaceholderData } = useSales({
     year,
     month: month || undefined,
     status: status || undefined,
@@ -118,7 +130,7 @@ export function SalesPage() {
       }),
       col.accessor('customerName', {
         header: 'Customer',
-        // Truncates: its <td> takes the leftover width (see CELL_CLASS) so every column fits.
+        // Truncates: the column has no fixed width (see COL_W), so it takes what is left.
         cell: (c) => <span className="block truncate" title={c.getValue()}>{c.getValue()}</span>,
       }),
       col.accessor('amount', {
@@ -156,7 +168,7 @@ export function SalesPage() {
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize: 12 } },
+    initialState: { pagination: { pageSize: PAGE_SIZE } },
   })
 
   const openNew = () => {
@@ -211,6 +223,29 @@ export function SalesPage() {
   const pageCount = table.getPageCount()
   const filteredCount = table.getFilteredRowModel().rows.length
   const plural = (n: number) => `${n} record${n === 1 ? '' : 's'}`
+  const pageRows = table.getRowModel().rows
+  // Shown centred in the same fixed box as a full page, never in a shorter panel.
+  const message = noCustomers ? (
+    <EmptyState compact icon={Receipt} title="Add a customer first" subtitle="You need a customer before recording a sale." />
+  ) : isError && !data ? (
+    <ErrorState compact what="sales" error={error} onRetry={() => refetch()} />
+  ) : rows.length === 0 ? (
+    <EmptyState
+      compact
+      icon={Receipt}
+      title="No sales found"
+      subtitle="Try different filters, or record a new sale."
+      action={<Button onClick={openNew}><Plus size={18} /> New sale</Button>}
+    />
+  ) : filteredCount === 0 ? (
+    <EmptyState
+      compact
+      title="No matching sales"
+      subtitle="Nothing in this view matches your search."
+      action={<Button variant="secondary" onClick={() => setGlobalFilter('')}>Clear search</Button>}
+    />
+  ) : null
+  const loading = isLoading && !noCustomers
 
   return (
     <Page
@@ -286,107 +321,90 @@ export function SalesPage() {
         />
       </div>
 
-      {/* Grid — reserved min-height so empty/loaded states don't shift the layout */}
-      <div className="min-h-[520px]">
-      {noCustomers ? (
-        <div className="panel">
-          <EmptyState icon={Receipt} title="Add a customer first" subtitle="You need a customer before recording a sale." />
-        </div>
-      ) : isLoading ? (
-        <SkeletonRows count={8} />
-      ) : rows.length === 0 ? (
-        <div className="panel">
-          <EmptyState
-            icon={Receipt}
-            title="No sales found"
-            subtitle="Try different filters, or record a new sale."
-            action={<Button onClick={openNew}><Plus size={18} /> New sale</Button>}
-          />
-        </div>
-      ) : (
-        <div className="panel overflow-hidden">
-          {filteredCount === 0 ? (
-            <EmptyState
-              title="No matching sales"
-              subtitle="Nothing in this view matches your search."
-              action={<Button variant="secondary" onClick={() => setGlobalFilter('')}>Clear search</Button>}
-            />
-          ) : (
-          <>
-          {/* Below xl: card rows (no horizontal scroll); the 7-column table needs xl width */}
-          <div className="xl:hidden">
-            {table.getRowModel().rows.map((r) => (
+      {/* Fixed frame: PAGE_SIZE slots + an always-rendered pager in every state (loading, short
+          last page, filtered, empty, error), so the panel and the pager never move. */}
+      <div className="panel overflow-hidden">
+        {/* Below xl: card rows (no horizontal scroll); the 7-column table needs xl width */}
+        <div className="xl:hidden">
+          <SlotList
+            slots={PAGE_SIZE}
+            rowHeight={ROW_H.card}
+            loading={loading}
+            refetching={isPlaceholderData}
+            message={message}
+            skeleton={<SaleRowCardSkeleton />}
+          >
+            {pageRows.map((r) => (
               <SaleRowCard key={r.id} sale={r.original} symbol={symbol} onClick={() => openEdit(r.original)} />
             ))}
-          </div>
-          {/* Desktop: full table */}
-          <div className="hidden xl:block overflow-x-auto">
-            <table className="table">
-              <thead>
-                {table.getHeaderGroups().map((hg) => (
-                  <tr key={hg.id}>
-                    {hg.headers.map((h) => {
-                      const sorted = h.column.getIsSorted()
-                      return (
-                        <th
-                          key={h.id}
-                          className="cursor-pointer select-none whitespace-nowrap hover:text-primary transition-colors"
-                          onClick={h.column.getToggleSortingHandler()}
-                        >
-                          <span className="inline-flex items-center gap-1">
-                            {flexRender(h.column.columnDef.header, h.getContext())}
-                            {sorted === 'asc' ? (
-                              <ArrowUp size={14} />
-                            ) : sorted === 'desc' ? (
-                              <ArrowDown size={14} />
-                            ) : (
-                              <ChevronsUpDown size={13} className="opacity-30" />
-                            )}
-                          </span>
-                        </th>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.map((r) => (
-                  <tr
-                    key={r.id}
-                    className="hover:bg-base-200 cursor-pointer transition-colors"
-                    onClick={() => openEdit(r.original)}
-                  >
-                    {r.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className={CELL_CLASS[cell.column.id] ?? 'whitespace-nowrap'}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Pagination */}
-          {pageCount > 1 && (
-            <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-base-300">
-              <span className="footnote text-secondary">
-                Page {pageIndex + 1} of {pageCount}
-              </span>
-              <div className="join">
-                <button className="btn btn-sm join-item" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
-                  Prev
-                </button>
-                <button className="btn btn-sm join-item" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-          </>
-          )}
+          </SlotList>
         </div>
-      )}
+        {/* Desktop: full table */}
+        <div className="hidden xl:block overflow-x-auto">
+          <table className="table table-fixed">
+            <colgroup>
+              {table.getVisibleLeafColumns().map((c) => (
+                <col key={c.id} style={COL_W[c.id] ? { width: COL_W[c.id] } : undefined} />
+              ))}
+            </colgroup>
+            <thead>
+              {table.getHeaderGroups().map((hg) => (
+                <tr key={hg.id}>
+                  {hg.headers.map((h) => {
+                    const sorted = h.column.getIsSorted()
+                    return (
+                      <th
+                        key={h.id}
+                        className="cursor-pointer select-none whitespace-nowrap hover:text-primary transition-colors"
+                        onClick={h.column.getToggleSortingHandler()}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          {flexRender(h.column.columnDef.header, h.getContext())}
+                          {sorted === 'asc' ? (
+                            <ArrowUp size={14} />
+                          ) : sorted === 'desc' ? (
+                            <ArrowDown size={14} />
+                          ) : (
+                            <ChevronsUpDown size={13} className="opacity-30" />
+                          )}
+                        </span>
+                      </th>
+                    )
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <SlotTableBody
+              slots={PAGE_SIZE}
+              rowHeight={ROW_H.table}
+              columns={columns.length}
+              loading={loading}
+              refetching={isPlaceholderData}
+              message={message}
+            >
+              {pageRows.map((r) => (
+                <tr
+                  key={r.id}
+                  className="hover:bg-base-200 cursor-pointer transition-colors"
+                  onClick={() => openEdit(r.original)}
+                >
+                  {r.getVisibleCells().map((cell) => (
+                    <td key={cell.id} className="truncate">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </SlotTableBody>
+          </table>
+        </div>
+
+        <Pager
+          page={pageIndex + 1}
+          pageCount={pageCount}
+          disabled={loading || isPlaceholderData}
+          onPage={(p) => table.setPageIndex(p - 1)}
+        />
       </div>
 
       {formOpen && (

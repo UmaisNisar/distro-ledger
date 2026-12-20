@@ -46,3 +46,23 @@ export function SaleRowCard({
     </button>
   )
 }
+
+/**
+ * Loading placeholder laid out like `SaleRowCard` (date chip, two lines, amount + pill), for the
+ * `skeleton` prop of `SlotList`, which supplies the row height and the `px-4` padding.
+ */
+export function SaleRowCardSkeleton() {
+  return (
+    <span className="w-full flex items-center gap-3" aria-hidden="true">
+      <span className="skeleton w-11 h-11 shrink-0 rounded-xl" />
+      <span className="flex-1 min-w-0 flex flex-col gap-2">
+        <span className="skeleton h-4 w-2/3 max-w-48" />
+        <span className="skeleton h-3 w-24" />
+      </span>
+      <span className="flex flex-col items-end gap-2 shrink-0">
+        <span className="skeleton h-4 w-16" />
+        <span className="skeleton h-5 w-14 rounded-full" />
+      </span>
+    </span>
+  )
+}

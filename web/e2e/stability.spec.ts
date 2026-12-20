@@ -378,7 +378,7 @@ stab('sales: a status filter and a no-match search keep the frame', async ({ pag
   await settle(page)
   await st.snap('Partial (12, one page)')
   await page.getByRole('textbox', { name: 'Search sales' }).fill('zz-no-such-sale')
-  await expect(page.getByText('No matching sales')).toBeVisible()
+  await expect(page.getByText('No matching sales').locator('visible=true')).toBeVisible()
   await st.snap('search, no results')
   st.check()
 })
